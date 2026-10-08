@@ -1,0 +1,31 @@
+#include "research/scan_logger.h"
+#include <iomanip>
+
+namespace trail::research {
+
+    ScanLogger &ScanLogger::Instance() {
+        static ScanLogger instance;
+        return instance;
+    }
+
+    void ScanLogger::Open(const std::string &path) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (path.empty() || file_.is_open()) { return; }
+        file_.open(path, std::ios::out | std::ios::trunc);
+        file_ << "window_end_time,kappa,degenerate_dim,sphericity,lambda_min,lambda_mid,"
+                 "lambda_max,gamma,n_radar_inliers,n_lidar_points,reweight_ms\n";
+    }
+
+    void ScanLogger::LogWindow(double windowEndTime, double kappa, int degenerateDim,
+                                double sphericity, double lambdaMin, double lambdaMid,
+                                double lambdaMax, double gamma, std::size_t nRadarInliers,
+                                std::size_t nLidarPoints, double reweightMs) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!file_.is_open()) { return; }
+        file_ << std::fixed << std::setprecision(9) << windowEndTime << ','
+              << std::setprecision(6) << kappa << ',' << degenerateDim << ','
+              << sphericity << ',' << lambdaMin << ',' << lambdaMid << ',' << lambdaMax << ','
+              << gamma << ',' << nRadarInliers << ',' << nLidarPoints << ',' << reweightMs << '\n';
+    }
+
+}  // namespace trail::research

@@ -21,6 +21,8 @@
 #include "core/estimator.h"
 #include "spdlog/stopwatch.h"
 #include <spdlog/fmt/ostr.h>
+#include "research/research_config.h"
+#include "research/scan_logger.h"
 
 namespace trail {
 
@@ -38,7 +40,10 @@ namespace trail {
               ba(std::make_shared<Eigen::Vector3d>(0.0, 0.0, 0.0)),
               bg(std::make_shared<Eigen::Vector3d>(0.0, 0.0, 0.0)),
               margInfo(nullptr) {
-
+                  const auto researchCfg = research::ResearchConfig::FromEnvironment();
+                  if (researchCfg.EnableScanLog) {
+                      research::ScanLogger::Instance().Open(researchCfg.ScanLogPath);
+                  }
               }
 
     StateManager::Ptr StateManager::Create(const DataManager::Ptr &dataMagr, const Configor::Ptr &configor, const std::shared_ptr<ns_river::VoxelHashMap> &voxel_map) {
@@ -1379,6 +1384,7 @@ namespace trail {
         const float kappa_thresh = 5.0f;
         const float eps = 1e-12f;
         double sphericity = 0.0;
+        double gamma_for_log = 0.0;  // research: stays 0 if the reweight branch doesn't run
 
         spdlog::stopwatch sw_reweight;
 
@@ -1480,6 +1486,7 @@ namespace trail {
                 const double sph = static_cast<double>(sphericity);
                 const double sph_min = 1e-3;
                 const double gamma = 1.0 / std::max(sph, sph_min);
+                gamma_for_log = gamma;
 
                 // (4) Final combined degenerate-subspace Hessian (for diagnostics / design)
                 Eigen::MatrixXd H_d = H_Ld + gamma * H_Rd;
@@ -1518,6 +1525,14 @@ namespace trail {
 
                 }
             }
+        }
+
+        if (research::ScanLogger::Instance().IsEnabled()) {
+            research::ScanLogger::Instance().LogWindow(
+                eTime, static_cast<double>(kappa), degenerate_dim, sphericity,
+                static_cast<double>(lambda_min), static_cast<double>(lambda_mid),
+                static_cast<double>(lambda_max), gamma_for_log, inlier_radarData.size(),
+                frame_downsample.size(), sw_reweight.elapsed().count() * 1000.0);
         }
 
         std::vector<int> sample_idx(frame_downsample.size(), 0);

@@ -63,7 +63,8 @@ file(GLOB_RECURSE SRC_CONFIG CONFIGURE_DEPENDS src/config/*.cpp)
 file(GLOB_RECURSE SRC_SENSOR CONFIGURE_DEPENDS src/sensor/*.cpp)
 file(GLOB_RECURSE SRC_RMS CONFIGURE_DEPENDS src/rms/*.cpp)
 file(GLOB_RECURSE SRC_VOXEL CONFIGURE_DEPENDS src/voxelmap/*.cpp)
-set(ALL_SRC ${SRC_CORE} ${SRC_CONFIG} ${SRC_SENSOR} ${SRC_RMS} ${SRC_VOXEL})
+file(GLOB_RECURSE SRC_RESEARCH CONFIGURE_DEPENDS src/research/*.cpp)
+set(ALL_SRC ${SRC_CORE} ${SRC_CONFIG} ${SRC_SENSOR} ${SRC_RMS} ${SRC_VOXEL} ${SRC_RESEARCH})
 
 #######################################################################
 # Core library (isolated from rosidl auto‑targets)
