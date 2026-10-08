@@ -44,6 +44,7 @@ namespace trail {
                   if (researchCfg.EnableScanLog) {
                       research::ScanLogger::Instance().Open(researchCfg.ScanLogPath);
                   }
+                  ablationCfg = researchCfg.Ablation;
               }
 
     StateManager::Ptr StateManager::Create(const DataManager::Ptr &dataMagr, const Configor::Ptr &configor, const std::shared_ptr<ns_river::VoxelHashMap> &voxel_map) {
@@ -1381,7 +1382,7 @@ namespace trail {
         float lambda_mid = 0.0f;
         float lambda_max = 0.0f;
         float kappa = std::numeric_limits<float>::infinity();
-        const float kappa_thresh = 5.0f;
+        const float kappa_thresh = static_cast<float>(ablationCfg.KappaThresh);
         const float eps = 1e-12f;
         double sphericity = 0.0;
         double gamma_for_log = 0.0;  // research: stays 0 if the reweight branch doesn't run
@@ -1446,7 +1447,7 @@ namespace trail {
         double eps_w        = 0.20;   // ε
         double w_max        = 3.00;   // w_max
         double alpha        = 20.0;   // α
-        double eta          = 2.2;    // η
+        double eta          = ablationCfg.Eta;    // η
 
 
         //Build Radar Sensitivity Weight
@@ -1463,7 +1464,9 @@ namespace trail {
             // Radar Degeneracy Subspace Observability Check
             bool degenerate_observable = isRadarSubspaceObservable(Z);
             if(degenerate_observable){
-                reweightingRadarMeasurement(radar_weight, Z, eta);
+                if (ablationCfg.EnableAlphaReweight) {
+                    reweightingRadarMeasurement(radar_weight, Z, eta);
+                }
 
                 // (2) Build H_Ld (LiDAR Hessian projected to degenerate subspace)
                 // degenerate_basis: (deg_dim x 3) float -> double
@@ -1514,11 +1517,13 @@ namespace trail {
                     }
                 }
                 // (5) Apply gamma to the actual radar residual weights
-                for (double &w : radar_weight) {
-                    w *= gamma;
+                if (ablationCfg.EnableGammaReweight) {
+                    for (double &w : radar_weight) {
+                        w *= gamma;
+                    }
                 }
 
-                if(xVec.norm() < 0.01){ //zero vel detected
+                if(ablationCfg.EnableZeroVelBoost && xVec.norm() < 0.01){ //zero vel detected
                     for (double &w : radar_weight) {
                         w *= 10;
                     }
@@ -1589,7 +1594,7 @@ namespace trail {
             // Keep the optimized velocity close to its initial estimate along
             // directions that are weakly constrained by LiDAR.
             const double mu = 1000;
-            if (degenerate_dim > 0 && inlier_radarData.size() > 0) {
+            if (ablationCfg.EnableRadarProx && degenerate_dim > 0 && inlier_radarData.size() > 0) {
                 for (const auto &tar: inlier_radarData) {
                     auto time = tar->GetTimestamp();
 

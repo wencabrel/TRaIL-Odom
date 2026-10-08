@@ -23,6 +23,7 @@
 #include "ctraj/factor/marginalization_factor.h"
 #include "core/status.h"
 #include "core/bias_filter.h"
+#include "research/research_config.h"
 #include <tuple>
 
 namespace trail {
@@ -113,6 +114,8 @@ namespace trail {
         std::map<int, double *> lastKeepPosKnotAdd;
 
         size_t ICP_MAX_ITER = 3;
+
+        research::AblationConfig ablationCfg;
 
     public:
         // mutexes employed in multi-thread framework
