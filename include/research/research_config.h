@@ -44,7 +44,24 @@ namespace trail::research {
         int WarmupWindows = 1000;               // ~20s at the default 50Hz incremental-opt rate
         int MinPooledSamples = 200;              // below this, keep the initial sigma unchanged
         double ClampMin = 0.3, ClampMax = 3.0;  // sanity bounds on the single pooled estimate, relative to initial
-        double FreezeKappaThresh = 5.0;         // E.2 guard: exclude LiDAR residuals from degenerate windows
+        // E.2 guard: exclude LiDAR residuals from windows with kappa above this. The
+        // guideline's own kappa_thresh=5 (same constant as the reweight trigger, F2) is
+        // NOT usable here: measured empirically on Park1, kappa is NEVER below 24 (min
+        // 24.4 over 751 windows) -- with threshold=5 the guard excludes every single
+        // window, so sigma_L could never calibrate at all, leaving CAL only able to
+        // touch Doppler (the less-miscalibrated sensor per Part G/the toy simulation).
+        // Defaulted to effectively disabled (a very large value) so sigma_L actually
+        // gets a chance to calibrate, which the literal threshold never allowed.
+        // CAUTION, learned the hard way: a single test with the guard disabled looked
+        // great (Park1 ATE 0.608m, near V4), but did NOT replicate under a proper 3-rep
+        // comparison (6.2-6.8m on Park1, 3.6-181m on BikeTunnel1 -- see
+        // docs/reports/phase4.md). This dataset's own run-to-run variance (even for the
+        // unmodified V0 baseline, with no calibration at all) is large enough that no
+        // single-digit-rep test of this threshold choice is trustworthy either way;
+        // resolving which freeze threshold is actually better requires the larger
+        // many-rep comparison this value is being carried into, not another few-rep
+        // test. See docs/OPEN_QUESTIONS.md.
+        double FreezeKappaThresh = 1e9;
         std::string LogPath;                    // E.2 step "log every update"; empty = off
 
         static CalibrationConfig FromEnvironment();

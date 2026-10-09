@@ -16,6 +16,8 @@
 #include "cereal/types/utility.hpp"
 #include <iomanip>
 #include <sstream>
+#include <cstdlib>
+#include <string>
 
 using std::placeholders::_1;
 
@@ -73,7 +75,22 @@ namespace trail {
     void TRaIL::Run()
     {
         spdlog::info("'TRaIL::Run' has been booted, thread id: {}.", TRAIL_TO_STR(std::this_thread::get_id()));
-        auto exec = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
+        // research diagnostic: MultiThreadedExecutor lets IMU/LiDAR/Radar callbacks run
+        // concurrently on different threads, so their relative processing order (hence
+        // which data lands in which incremental-optimization window boundary) can vary
+        // between runs with the OS's thread scheduling -- a suspected source of this
+        // estimator's large run-to-run variance on degenerate sequences. Testing whether
+        // a single-threaded executor (serializes callback execution) reduces it. See
+        // docs/DECISIONS.md.
+        const char *singleThreadedEnv = std::getenv("TRAIL_RESEARCH_SINGLE_THREADED_EXECUTOR");
+        const bool useSingleThreaded = singleThreadedEnv != nullptr && singleThreadedEnv[0] != '\0'
+                                        && std::string(singleThreadedEnv) != "0";
+        std::shared_ptr<rclcpp::Executor> exec;
+        if (useSingleThreaded) {
+            exec = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+        } else {
+            exec = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
+        }
         exec->add_node(handler);
         std::thread spin_thr([&](){ exec->spin(); });
 

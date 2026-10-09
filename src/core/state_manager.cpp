@@ -916,7 +916,17 @@ namespace trail {
 
 
         size_t total_size = correspondences.size();
-        const auto &[JTJ, JTr] = tbb::parallel_reduce(
+        // research: parallel_reduce (not deterministic_reduce) does not guarantee a fixed
+        // floating-point summation order across runs -- the combine tree depends on OS
+        // thread scheduling. In this near-singular regime (this loop's JTJ feeds an
+        // ldlt().solve() with condition numbers we've measured up to ~8500x elsewhere in
+        // this research), that run-to-run rounding difference gets amplified through 100
+        // GenZ-ICP iterations per window and thousands of windows per run -- a plausible
+        // root cause of this estimator's large run-to-run variance on degenerate
+        // sequences, independent of any reweighting/calibration variant. Switched to the
+        // deterministic variant (same call signature, same algorithm, bit-reproducible
+        // reduction order) to test and fix this. See docs/DECISIONS.md.
+        const auto &[JTJ, JTr] = tbb::parallel_deterministic_reduce(
             tbb::blocked_range<size_t>(0, total_size),
             ResultTuple(),
             compute,
