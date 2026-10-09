@@ -1,12 +1,19 @@
 #include "research/noise_calibrator.h"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 
 namespace trail::research {
 
     NoiseCalibrator::NoiseCalibrator(double sigmaLInit, double sigmaDInit, CalibrationConfig cfg)
         : sigmaL_(sigmaLInit), sigmaD_(sigmaDInit),
           sigmaLInit_(sigmaLInit), sigmaDInit_(sigmaDInit), cfg_(cfg) {}
+
+    void NoiseCalibrator::OpenLog(const std::string &path) {
+        if (path.empty() || logFile_.is_open()) { return; }
+        logFile_.open(path, std::ios::out | std::ios::trunc);
+        logFile_ << "t,sigma_L,sigma_D,sigma_L_hat,sigma_D_hat,n_lidar,n_doppler,froze_lidar\n";
+    }
 
     double NoiseCalibrator::RobustSigma(const std::vector<double> &residuals) {
         if (residuals.empty()) { return -1.0; }
@@ -29,14 +36,22 @@ namespace trail::research {
         return sigma;
     }
 
-    void NoiseCalibrator::Update(const std::vector<double> &lidarResiduals,
+    void NoiseCalibrator::Update(double windowEndTime, const std::vector<double> &lidarResiduals,
                                   const std::vector<double> &dopplerResiduals, bool freezeLidar) {
+        double sigmaLHat = -1.0;
         if (!freezeLidar) {
-            const double sigmaLHat = RobustSigma(lidarResiduals);
+            sigmaLHat = RobustSigma(lidarResiduals);
             sigmaL_ = Smooth(sigmaL_, sigmaLHat, sigmaLInit_);
         }
         const double sigmaDHat = RobustSigma(dopplerResiduals);
         sigmaD_ = Smooth(sigmaD_, sigmaDHat, sigmaDInit_);
+
+        if (logFile_.is_open()) {
+            logFile_ << std::fixed << std::setprecision(9) << windowEndTime << ','
+                      << std::setprecision(9) << sigmaL_ << ',' << sigmaD_ << ','
+                      << sigmaLHat << ',' << sigmaDHat << ',' << lidarResiduals.size() << ','
+                      << dopplerResiduals.size() << ',' << (freezeLidar ? 1 : 0) << '\n';
+        }
     }
 
 }  // namespace trail::research

@@ -39,6 +39,8 @@ namespace trail::research {
         cfg.ClampMin = EnvDouble("TRAIL_RESEARCH_CALIBRATION_CLAMP_MIN", cfg.ClampMin);
         cfg.ClampMax = EnvDouble("TRAIL_RESEARCH_CALIBRATION_CLAMP_MAX", cfg.ClampMax);
         cfg.FreezeKappaThresh = EnvDouble("TRAIL_RESEARCH_CALIBRATION_FREEZE_KAPPA", cfg.FreezeKappaThresh);
+        const char *logPath = std::getenv("TRAIL_RESEARCH_CALIBRATION_LOG_PATH");
+        if (logPath != nullptr && logPath[0] != '\0') { cfg.LogPath = logPath; }
         return cfg;
     }
 

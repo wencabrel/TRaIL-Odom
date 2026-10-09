@@ -57,6 +57,7 @@ namespace trail {
                           1.0 / this->configor->prior.LiDARWeight,
                           1.0 / this->configor->prior.RadarWeight,
                           calibCfg);
+                      noiseCalibrator_->OpenLog(calibCfg.LogPath);
                   }
               }
 
@@ -1720,7 +1721,7 @@ namespace trail {
                     }
                     // E.2 guard: freeze sigma_L when this LiDAR scan is degenerate.
                     const bool freezeLidar = kappa > calibCfg.FreezeKappaThresh;
-                    noiseCalibrator_->Update(lidarResiduals, radarResiduals, freezeLidar);
+                    noiseCalibrator_->Update(eTime, lidarResiduals, radarResiduals, freezeLidar);
                     configor->prior.LiDARWeight = 1.0 / noiseCalibrator_->SigmaL();
                     configor->prior.RadarWeight = 1.0 / noiseCalibrator_->SigmaD();
                 }

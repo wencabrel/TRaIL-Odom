@@ -11,6 +11,7 @@
 #define TRAIL_RESEARCH_NOISE_CALIBRATOR_H
 
 #include <vector>
+#include <fstream>
 #include "research/research_config.h"
 
 namespace trail::research {
@@ -19,10 +20,13 @@ namespace trail::research {
     public:
         NoiseCalibrator(double sigmaLInit, double sigmaDInit, CalibrationConfig cfg);
 
+        // Part E.2: "log every update". No-op if path is empty.
+        void OpenLog(const std::string &path);
+
         // residuals: physical-unit (unweighted) residuals for this window. freezeLidar:
         // Part E.2 guard -- skip the LiDAR update this window if the scan is degenerate
         // (a correlated association error would otherwise bias sigma_L).
-        void Update(const std::vector<double> &lidarResiduals,
+        void Update(double windowEndTime, const std::vector<double> &lidarResiduals,
                     const std::vector<double> &dopplerResiduals, bool freezeLidar);
 
         double SigmaL() const { return sigmaL_; }
@@ -35,6 +39,7 @@ namespace trail::research {
         double sigmaL_, sigmaD_;
         const double sigmaLInit_, sigmaDInit_;
         const CalibrationConfig cfg_;
+        std::ofstream logFile_;
     };
 
 }  // namespace trail::research

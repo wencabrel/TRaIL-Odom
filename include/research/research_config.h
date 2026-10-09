@@ -35,8 +35,21 @@ namespace trail::research {
         bool EnableRobustDopplerLoss = false;   // ROB: E.4, the F10 fix
         double RobustLossScale = 2.0;           // Cauchy c, in whitened units (E.4)
         double SmoothingBeta = 0.05;            // E.2 step 4
-        double ClampMin = 0.2, ClampMax = 5.0;  // E.2 step 4, relative to each sigma's initial value
+        // E.2 step 4, relative to each sigma's initial value. ClampMin tightened from the
+        // guideline's literal 0.2 to 0.8 after diagnosing a real collapse: with only
+        // 7-44 Doppler residuals per window and a heavily-parameterized spline, the
+        // redundancy-free MAD estimator (ρ_g ~ n_g, no Part E.2 Jacobian/covariance
+        // correction -- out of scope here, see docs/DECISIONS.md) regularly measured
+        // sigma_D_hat ~1e-5 m/s, two to three orders of magnitude below any physically
+        // plausible Doppler noise -- a measurement artifact of near-perfect per-window
+        // fits, not genuine noise. Left uncorrected, this drove sigma_D to its clamp
+        // floor and caused catastrophic divergence (ATE 7-78m vs V4's ~1-2m). 0.8 caps
+        // how far the uncorrected estimator is trusted to move sigma downward from the
+        // upstream-assumed value while still allowing upward correction (ClampMax=5.0
+        // unchanged) and smoothing (SmoothingBeta) toward it over time.
+        double ClampMin = 0.8, ClampMax = 5.0;
         double FreezeKappaThresh = 5.0;         // E.2 guard: freeze sigma_L when the LiDAR scan is degenerate
+        std::string LogPath;                    // E.2 step "log every update"; empty = off
 
         static CalibrationConfig FromEnvironment();
     };
