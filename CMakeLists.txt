@@ -155,4 +155,17 @@ foreach(tgt trail_node)
     INSTALL_RPATH "\$ORIGIN/../:\$ORIGIN/../../ctraj-install/lib")
 endforeach()
 
+#######################################################################
+# Tests (Part I)
+#######################################################################
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_velocity_jacobian test/test_velocity_jacobian.cpp)
+  target_link_libraries(test_velocity_jacobian trail_core)
+  # test binaries aren't installed, so they need the build-tree thirdparty libs' absolute
+  # paths rather than trail_node's $ORIGIN-relative INSTALL_RPATH above.
+  set_target_properties(test_velocity_jacobian PROPERTIES
+    BUILD_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj-install/lib;${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj/thirdparty/tiny-viewer-install/lib")
+endif()
+
 ament_package()
