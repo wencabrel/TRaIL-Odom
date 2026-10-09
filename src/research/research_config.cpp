@@ -37,6 +37,12 @@ namespace trail::research {
             cfg.EnableScanLog = true;
             cfg.ScanLogPath = scanLogPath;
         }
+        const char *covLogPath = std::getenv("TRAIL_RESEARCH_COVARIANCE_LOG_PATH");
+        if (covLogPath != nullptr && covLogPath[0] != '\0') {
+            cfg.EnableCovarianceLog = true;
+            cfg.CovarianceLogPath = covLogPath;
+        }
+        cfg.CovarianceUseDenseSvd = EnvFlag("TRAIL_RESEARCH_COVARIANCE_DENSE_SVD", cfg.CovarianceUseDenseSvd);
         cfg.Ablation = AblationConfig::FromEnvironment();
         return cfg;
     }

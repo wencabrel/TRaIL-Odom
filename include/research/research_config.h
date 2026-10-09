@@ -32,11 +32,18 @@ namespace trail::research {
         bool EnableScanLog = false;
         std::string ScanLogPath;
 
+        // Per-window velocity + covariance CSV (Part E.5, Phase 3). Off by default --
+        // ceres::Covariance is expensive, never run unless explicitly requested.
+        bool EnableCovarianceLog = false;
+        std::string CovarianceLogPath;
+        bool CovarianceUseDenseSvd = false;  // Part E.5: DENSE_SVD for validation, SPARSE_QR for runs
+
         AblationConfig Ablation;
 
-        // Reads TRAIL_RESEARCH_SCAN_LOG_PATH and the TRAIL_RESEARCH_ABLATION_* variables
-        // from the environment. Every field stays at its default (upstream behaviour,
-        // zero overhead) unless the corresponding variable is set.
+        // Reads TRAIL_RESEARCH_SCAN_LOG_PATH, TRAIL_RESEARCH_COVARIANCE_LOG_PATH (+
+        // TRAIL_RESEARCH_COVARIANCE_DENSE_SVD) and the TRAIL_RESEARCH_ABLATION_*
+        // variables from the environment. Every field stays at its default (upstream
+        // behaviour, zero overhead) unless the corresponding variable is set.
         static ResearchConfig FromEnvironment();
     };
 

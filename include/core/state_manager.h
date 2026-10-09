@@ -116,6 +116,8 @@ namespace trail {
         size_t ICP_MAX_ITER = 3;
 
         research::AblationConfig ablationCfg;
+        bool covLogEnabled_ = false;
+        bool covUseDenseSvd_ = false;
 
     public:
         // mutexes employed in multi-thread framework

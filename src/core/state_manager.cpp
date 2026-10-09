@@ -23,6 +23,7 @@
 #include <spdlog/fmt/ostr.h>
 #include "research/research_config.h"
 #include "research/scan_logger.h"
+#include "research/posterior_tools.h"
 
 namespace trail {
 
@@ -44,6 +45,11 @@ namespace trail {
                   if (researchCfg.EnableScanLog) {
                       research::ScanLogger::Instance().Open(researchCfg.ScanLogPath);
                   }
+                  if (researchCfg.EnableCovarianceLog) {
+                      research::VelocityCovarianceLogger::Instance().Open(researchCfg.CovarianceLogPath);
+                  }
+                  covLogEnabled_ = researchCfg.EnableCovarianceLog;
+                  covUseDenseSvd_ = researchCfg.CovarianceUseDenseSvd;
                   ablationCfg = researchCfg.Ablation;
               }
 
@@ -1667,6 +1673,16 @@ namespace trail {
                 success_cnt_++;
 
                 UpdateBiasFilters(re_estimator, eTime);
+
+                if (covLogEnabled_) {
+                    auto &covPoseSpline = splines->GetRdSpline(Configor::Preference::PoseSpline);
+                    Eigen::Matrix3d Sigma_v;
+                    bool cov_ok = research::ComputeVelocityCovariance(
+                        *re_estimator, covPoseSpline, eTime, Sigma_v, covUseDenseSvd_);
+                    Eigen::Vector3d v_at_eTime = covPoseSpline.Velocity(eTime);
+                    research::VelocityCovarianceLogger::Instance().LogWindow(eTime, v_at_eTime, cov_ok, Sigma_v);
+                }
+
                 re_estimator->RemoveResidualBlock(baPrioriId);
                 re_estimator->RemoveResidualBlock(bgPrioriId);
                 // remove linear extrapolation factor as they are not come from real-sensor measurements
