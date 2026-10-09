@@ -26,6 +26,21 @@ namespace trail::research {
         static AblationConfig FromEnvironment();
     };
 
+    // Phase 4 (Part H / D.1) calibration: online noise variance-component estimation
+    // (E.2, "CAL") and the robust Doppler loss fix (E.4, "ROB" / fact F10). Both default
+    // to upstream (V4) behaviour: no calibration, and the Cauchy loss stays unused
+    // (passed as nullptr) exactly as the upstream bug does.
+    struct CalibrationConfig {
+        bool EnableNoiseCalibration = false;    // CAL: E.2 variance component estimation
+        bool EnableRobustDopplerLoss = false;   // ROB: E.4, the F10 fix
+        double RobustLossScale = 2.0;           // Cauchy c, in whitened units (E.4)
+        double SmoothingBeta = 0.05;            // E.2 step 4
+        double ClampMin = 0.2, ClampMax = 5.0;  // E.2 step 4, relative to each sigma's initial value
+        double FreezeKappaThresh = 5.0;         // E.2 guard: freeze sigma_L when the LiDAR scan is degenerate
+
+        static CalibrationConfig FromEnvironment();
+    };
+
     struct ResearchConfig {
         // Per-window CSV diagnostic log (E.1 degeneracy detector output: kappa,
         // degenerate_dim, sphericity, eigenvalues). Off by default -- upstream behaviour.
@@ -39,11 +54,12 @@ namespace trail::research {
         bool CovarianceUseDenseSvd = false;  // Part E.5: DENSE_SVD for validation, SPARSE_QR for runs
 
         AblationConfig Ablation;
+        CalibrationConfig Calibration;
 
         // Reads TRAIL_RESEARCH_SCAN_LOG_PATH, TRAIL_RESEARCH_COVARIANCE_LOG_PATH (+
-        // TRAIL_RESEARCH_COVARIANCE_DENSE_SVD) and the TRAIL_RESEARCH_ABLATION_*
-        // variables from the environment. Every field stays at its default (upstream
-        // behaviour, zero overhead) unless the corresponding variable is set.
+        // TRAIL_RESEARCH_COVARIANCE_DENSE_SVD), the TRAIL_RESEARCH_ABLATION_*, and the
+        // TRAIL_RESEARCH_CALIBRATION_* variables from the environment. Every field stays
+        // at its default (upstream behaviour, zero overhead) unless set.
         static ResearchConfig FromEnvironment();
     };
 

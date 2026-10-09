@@ -51,6 +51,13 @@ namespace trail {
                   covLogEnabled_ = researchCfg.EnableCovarianceLog;
                   covUseDenseSvd_ = researchCfg.CovarianceUseDenseSvd;
                   ablationCfg = researchCfg.Ablation;
+                  calibCfg = researchCfg.Calibration;
+                  if (calibCfg.EnableNoiseCalibration) {
+                      noiseCalibrator_ = std::make_unique<research::NoiseCalibrator>(
+                          1.0 / this->configor->prior.LiDARWeight,
+                          1.0 / this->configor->prior.RadarWeight,
+                          calibCfg);
+                  }
               }
 
     StateManager::Ptr StateManager::Create(const DataManager::Ptr &dataMagr, const Configor::Ptr &configor, const std::shared_ptr<ns_river::VoxelHashMap> &voxel_map) {
@@ -1651,15 +1658,28 @@ namespace trail {
             baPrioriId = re_estimator->AddAcceBiasPriori(baFilter->Prediction(eTime), option);
             bgPrioriId = re_estimator->AddGyroBiasPriori(bgFilter->Prediction(eTime), option);
 
+            std::vector<ceres::ResidualBlockId> radarBlockIds;
+            std::vector<double> radarBlockWeights;
+            radarBlockIds.reserve(inlier_radarData.size());
+            radarBlockWeights.reserve(inlier_radarData.size());
             size_t i = 0;
             for (const auto &tar: inlier_radarData) {
-                re_estimator->AddRadarMeasurement(tar, option, SO3_RefToW, configor->prior.RadarWeight* radar_weight[i]);
+                const double w = configor->prior.RadarWeight * radar_weight[i];
+                auto rid = re_estimator->AddRadarMeasurement(tar, option, SO3_RefToW, w);
+                if (calibCfg.EnableNoiseCalibration && rid != nullptr) {
+                    radarBlockIds.push_back(rid);
+                    radarBlockWeights.push_back(w);
+                }
                 i++;
             }
 
-
+            std::vector<ceres::ResidualBlockId> lidarBlockIds;
+            lidarBlockIds.reserve(correspondences.size());
             for(const auto &match: correspondences){
-                re_estimator->AddLiDARPointToPlaneFactor(match, configor->prior.LiDARWeight, option); // query point need to be body frame
+                auto lid = re_estimator->AddLiDARPointToPlaneFactor(match, configor->prior.LiDARWeight, option); // query point need to be body frame
+                if (calibCfg.EnableNoiseCalibration && lid != nullptr) {
+                    lidarBlockIds.push_back(lid);
+                }
             }
 
             so3TailIdVec = re_estimator->AddSo3SplineTailConstraint(option, 1000.0);
@@ -1673,6 +1693,37 @@ namespace trail {
                 success_cnt_++;
 
                 UpdateBiasFilters(re_estimator, eTime);
+
+                if (calibCfg.EnableNoiseCalibration && noiseCalibrator_) {
+                    std::vector<double> lidarResiduals, radarResiduals;
+                    if (!lidarBlockIds.empty()) {
+                        ceres::Problem::EvaluateOptions evalOpts;
+                        evalOpts.residual_blocks = lidarBlockIds;
+                        evalOpts.apply_loss_function = false;
+                        std::vector<double> raw;
+                        if (re_estimator->Evaluate(evalOpts, nullptr, &raw, nullptr, nullptr)) {
+                            lidarResiduals.reserve(raw.size());
+                            for (double r : raw) { lidarResiduals.push_back(r / configor->prior.LiDARWeight); }
+                        }
+                    }
+                    if (!radarBlockIds.empty()) {
+                        ceres::Problem::EvaluateOptions evalOpts;
+                        evalOpts.residual_blocks = radarBlockIds;
+                        evalOpts.apply_loss_function = false;
+                        std::vector<double> raw;
+                        if (re_estimator->Evaluate(evalOpts, nullptr, &raw, nullptr, nullptr)) {
+                            radarResiduals.reserve(raw.size());
+                            for (std::size_t k = 0; k < raw.size(); ++k) {
+                                radarResiduals.push_back(raw[k] / radarBlockWeights[k]);
+                            }
+                        }
+                    }
+                    // E.2 guard: freeze sigma_L when this LiDAR scan is degenerate.
+                    const bool freezeLidar = kappa > calibCfg.FreezeKappaThresh;
+                    noiseCalibrator_->Update(lidarResiduals, radarResiduals, freezeLidar);
+                    configor->prior.LiDARWeight = 1.0 / noiseCalibrator_->SigmaL();
+                    configor->prior.RadarWeight = 1.0 / noiseCalibrator_->SigmaD();
+                }
 
                 if (covLogEnabled_) {
                     auto &covPoseSpline = splines->GetRdSpline(Configor::Preference::PoseSpline);

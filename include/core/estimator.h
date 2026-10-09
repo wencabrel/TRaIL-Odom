@@ -21,6 +21,7 @@
 #include "sensor/imu.h"
 #include "sensor/radar.h"
 #include "core/bias_filter.h"
+#include "research/research_config.h"
 #include <tbb/blocked_range.h>
 #include <tbb/concurrent_vector.h>
 #include <tbb/global_control.h>
@@ -78,6 +79,7 @@ namespace trail {
     private:
         Configor::Ptr configor;
         SplineBundleType::Ptr splines;
+        research::CalibrationConfig calibCfg = research::CalibrationConfig::FromEnvironment();
         std::shared_ptr<Eigen::Vector3d> gravity;
         std::shared_ptr<Eigen::Vector3d> ba, bg;
 
@@ -124,7 +126,7 @@ namespace trail {
 
         void AddRadarProxMeasurement(const RadarTarget::Ptr &radarTar, const Eigen::Vector3d &ref_vel, const Eigen::MatrixXd &degenerate_basis_radar, TRaILOpt option, double weight);
 
-        void AddLiDARPointToPlaneFactor(const PlaneMatch &match, double weight, TRaILOpt option);
+        ceres::ResidualBlockId AddLiDARPointToPlaneFactor(const PlaneMatch &match, double weight, TRaILOpt option);
 
         ceres::ResidualBlockId AddAcceBiasPriori(const BiasFilter::StatePack &priori, TRaILOpt option);
 

@@ -30,6 +30,18 @@ namespace trail::research {
         return cfg;
     }
 
+    CalibrationConfig CalibrationConfig::FromEnvironment() {
+        CalibrationConfig cfg;
+        cfg.EnableNoiseCalibration = EnvFlag("TRAIL_RESEARCH_CALIBRATION_CAL", cfg.EnableNoiseCalibration);
+        cfg.EnableRobustDopplerLoss = EnvFlag("TRAIL_RESEARCH_CALIBRATION_ROB", cfg.EnableRobustDopplerLoss);
+        cfg.RobustLossScale = EnvDouble("TRAIL_RESEARCH_CALIBRATION_ROB_SCALE", cfg.RobustLossScale);
+        cfg.SmoothingBeta = EnvDouble("TRAIL_RESEARCH_CALIBRATION_BETA", cfg.SmoothingBeta);
+        cfg.ClampMin = EnvDouble("TRAIL_RESEARCH_CALIBRATION_CLAMP_MIN", cfg.ClampMin);
+        cfg.ClampMax = EnvDouble("TRAIL_RESEARCH_CALIBRATION_CLAMP_MAX", cfg.ClampMax);
+        cfg.FreezeKappaThresh = EnvDouble("TRAIL_RESEARCH_CALIBRATION_FREEZE_KAPPA", cfg.FreezeKappaThresh);
+        return cfg;
+    }
+
     ResearchConfig ResearchConfig::FromEnvironment() {
         ResearchConfig cfg;
         const char *scanLogPath = std::getenv("TRAIL_RESEARCH_SCAN_LOG_PATH");
@@ -44,6 +56,7 @@ namespace trail::research {
         }
         cfg.CovarianceUseDenseSvd = EnvFlag("TRAIL_RESEARCH_COVARIANCE_DENSE_SVD", cfg.CovarianceUseDenseSvd);
         cfg.Ablation = AblationConfig::FromEnvironment();
+        cfg.Calibration = CalibrationConfig::FromEnvironment();
         return cfg;
     }
 

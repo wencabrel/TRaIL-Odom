@@ -24,6 +24,8 @@
 #include "core/status.h"
 #include "core/bias_filter.h"
 #include "research/research_config.h"
+#include "research/noise_calibrator.h"
+#include <memory>
 #include <tuple>
 
 namespace trail {
@@ -116,8 +118,10 @@ namespace trail {
         size_t ICP_MAX_ITER = 3;
 
         research::AblationConfig ablationCfg;
+        research::CalibrationConfig calibCfg;
         bool covLogEnabled_ = false;
         bool covUseDenseSvd_ = false;
+        std::unique_ptr<research::NoiseCalibrator> noiseCalibrator_;
 
     public:
         // mutexes employed in multi-thread framework

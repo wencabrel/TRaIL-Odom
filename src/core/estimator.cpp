@@ -213,13 +213,23 @@ namespace trail {
                 !TRaILOptOption::IsOptionWith(TRaILOpt::OPT_POS, option)
         );
 
+        // Fact F10: upstream builds a Cauchy loss here but passes nullptr below, so it's
+        // never used (and leaked). Preserved exactly when EnableRobustDopplerLoss is off
+        // (the default); when on, skip building the unused one and pass a real loss
+        // instead -- weight only inside the residual (already true here), plain
+        // CauchyLoss per Part E.4's recommendation.
         ceres::LossFunction* loss = nullptr;
-        loss = new ceres::ScaledLoss(
-            new ceres::CauchyLoss(configor->prior.CauchyLossForRadarFactor), 
-            weight,                                                         
-            ceres::TAKE_OWNERSHIP);
+        if (calibCfg.EnableRobustDopplerLoss) {
+            loss = new ceres::CauchyLoss(calibCfg.RobustLossScale);
+        } else {
+            loss = new ceres::ScaledLoss(
+                new ceres::CauchyLoss(configor->prior.CauchyLossForRadarFactor),
+                weight,
+                ceres::TAKE_OWNERSHIP);
+        }
 
-        auto id = this->AddResidualBlock(costFunc, nullptr, paramBlockVec);
+        auto id = this->AddResidualBlock(
+            costFunc, calibCfg.EnableRobustDopplerLoss ? loss : nullptr, paramBlockVec);
         return id;
 
     }
@@ -610,16 +620,16 @@ namespace trail {
 
     }
 
-    void Estimator::AddLiDARPointToPlaneFactor(const Estimator::PlaneMatch &match, double weight, TRaILOpt option){
+    ceres::ResidualBlockId Estimator::AddLiDARPointToPlaneFactor(const Estimator::PlaneMatch &match, double weight, TRaILOpt option){
         auto time = match.timestamp;
 
         if (!splines->TimeInRangeForSo3(time, Configor::Preference::SO3Spline)) {
             // if this frame is not in range
-            return;
+            return nullptr;
         }
         if (!splines->TimeInRangeForRd(time, Configor::Preference::PoseSpline)) {
             // if this frame is not in range
-            return;
+            return nullptr;
         }
 
         // // prepare metas for splines
@@ -658,9 +668,9 @@ namespace trail {
                 !TRaILOptOption::IsOptionWith(TRaILOpt::OPT_POS, option)
         );
 
-        this->AddResidualBlock(costFunc, nullptr, paramBlockVec);
+        auto id = this->AddResidualBlock(costFunc, nullptr, paramBlockVec);
 
-        return;
+        return id;
 
     }
 
