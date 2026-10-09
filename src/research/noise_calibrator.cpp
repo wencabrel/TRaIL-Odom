@@ -12,7 +12,7 @@ namespace trail::research {
     void NoiseCalibrator::OpenLog(const std::string &path) {
         if (path.empty() || logFile_.is_open()) { return; }
         logFile_.open(path, std::ios::out | std::ios::trunc);
-        logFile_ << "t,sigma_L,sigma_D,sigma_L_hat,sigma_D_hat,n_lidar,n_doppler,froze_lidar\n";
+        logFile_ << "t,event,sigma_L,sigma_D,n_lidar_pooled,n_doppler_pooled\n";
     }
 
     double NoiseCalibrator::RobustSigma(const std::vector<double> &residuals) {
@@ -29,28 +29,43 @@ namespace trail::research {
         return 1.4826 * mad;
     }
 
-    double NoiseCalibrator::Smooth(double sigmaPrev, double sigmaHat, double sigmaInit) const {
-        if (sigmaHat <= 0.0) { return sigmaPrev; }  // no data this window -- keep previous
-        double sigma = (1.0 - cfg_.SmoothingBeta) * sigmaPrev + cfg_.SmoothingBeta * sigmaHat;
-        sigma = std::clamp(sigma, cfg_.ClampMin * sigmaInit, cfg_.ClampMax * sigmaInit);
-        return sigma;
-    }
+    void NoiseCalibrator::Accumulate(double windowEndTime, const std::vector<double> &lidarResiduals,
+                                      const std::vector<double> &dopplerResiduals, bool lidarDegenerate) {
+        if (frozen_) { return; }
 
-    void NoiseCalibrator::Update(double windowEndTime, const std::vector<double> &lidarResiduals,
-                                  const std::vector<double> &dopplerResiduals, bool freezeLidar) {
-        double sigmaLHat = -1.0;
-        if (!freezeLidar) {
-            sigmaLHat = RobustSigma(lidarResiduals);
-            sigmaL_ = Smooth(sigmaL_, sigmaLHat, sigmaLInit_);
+        if (!lidarDegenerate) {
+            lidarPool_.insert(lidarPool_.end(), lidarResiduals.begin(), lidarResiduals.end());
         }
-        const double sigmaDHat = RobustSigma(dopplerResiduals);
-        sigmaD_ = Smooth(sigmaD_, sigmaDHat, sigmaDInit_);
+        dopplerPool_.insert(dopplerPool_.end(), dopplerResiduals.begin(), dopplerResiduals.end());
+        ++windowCount_;
 
         if (logFile_.is_open()) {
-            logFile_ << std::fixed << std::setprecision(9) << windowEndTime << ','
-                      << std::setprecision(9) << sigmaL_ << ',' << sigmaD_ << ','
-                      << sigmaLHat << ',' << sigmaDHat << ',' << lidarResiduals.size() << ','
-                      << dopplerResiduals.size() << ',' << (freezeLidar ? 1 : 0) << '\n';
+            logFile_ << std::fixed << std::setprecision(9) << windowEndTime
+                      << ",accumulate," << sigmaL_ << ',' << sigmaD_ << ','
+                      << lidarPool_.size() << ',' << dopplerPool_.size() << '\n';
+        }
+
+        if (windowCount_ >= cfg_.WarmupWindows) {
+            Freeze(windowEndTime);
+        }
+    }
+
+    void NoiseCalibrator::Freeze(double windowEndTime) {
+        if (static_cast<int>(lidarPool_.size()) >= cfg_.MinPooledSamples) {
+            const double hat = RobustSigma(lidarPool_);
+            sigmaL_ = std::clamp(hat, cfg_.ClampMin * sigmaLInit_, cfg_.ClampMax * sigmaLInit_);
+        }  // else: too few non-degenerate samples collected; keep sigma_L at its initial value.
+
+        if (static_cast<int>(dopplerPool_.size()) >= cfg_.MinPooledSamples) {
+            const double hat = RobustSigma(dopplerPool_);
+            sigmaD_ = std::clamp(hat, cfg_.ClampMin * sigmaDInit_, cfg_.ClampMax * sigmaDInit_);
+        }
+
+        frozen_ = true;
+        if (logFile_.is_open()) {
+            logFile_ << std::fixed << std::setprecision(9) << windowEndTime
+                      << ",freeze," << sigmaL_ << ',' << sigmaD_ << ','
+                      << lidarPool_.size() << ',' << dopplerPool_.size() << '\n';
         }
     }
 

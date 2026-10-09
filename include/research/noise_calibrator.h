@@ -1,12 +1,21 @@
-// Online noise variance-component estimation (Part E.2, Phase 4, H1).
+// Noise calibration (Part E.2, Phase 4, H1) -- BATCH, not per-window online.
 //
-// Scope: calibrates sigma_L (LiDAR point-to-plane) and sigma_D (Doppler) only -- the two
-// sensors H1 is actually about (the alpha/gamma reweighting under investigation is
-// radar/LiDAR-only). Gyro/accel noise is left at its configured value; Part E.2's general
-// redundancy-based estimator (requiring per-group Jacobians + posterior covariance) was
-// not needed for L/D since the guideline specifies the simpler, redundancy-free MAD
-// estimator for exactly these two groups ("For L and D use a robust version instead:
-// 1.4826*MAD of e_g").
+// Deviation from the guideline's literal spec (Part E.2 steps 4-5: exponentially-smoothed,
+// every-window updates), made after diagnosing a real divergence: with only 7-44 Doppler
+// residuals and ~600 LiDAR residuals per window against a heavily-parameterized spline, the
+// redundancy-free per-window MAD estimator (no Part E.2 Jacobian/covariance correction,
+// out of scope here) regularly collapsed sigma_D by 1000x due to near-perfect per-window
+// fits that are a measurement artifact, not genuine noise -- causing catastrophic
+// divergence (ATE 7-78m vs V4's ~1-2m) even after a first attempted fix (tighter clamp)
+// failed to resolve it.
+//
+// Simplified design: pool residuals across many windows (WarmupWindows) before estimating
+// anything, then freeze sigma_L/sigma_D as a single one-time estimate for the rest of the
+// run. Pooling thousands of residuals instead of dozens is far more statistically stable,
+// and freezing after one estimate removes the per-window feedback loop entirely -- at the
+// cost of no longer adapting to noise that changes over the course of a run. This still
+// tests H1's actual question ("is the upstream fixed weight just miscalibrated"), just as
+// a single better-calibrated fixed weight rather than a continuously-adaptive one.
 #ifndef TRAIL_RESEARCH_NOISE_CALIBRATOR_H
 #define TRAIL_RESEARCH_NOISE_CALIBRATOR_H
 
@@ -20,25 +29,33 @@ namespace trail::research {
     public:
         NoiseCalibrator(double sigmaLInit, double sigmaDInit, CalibrationConfig cfg);
 
-        // Part E.2: "log every update". No-op if path is empty.
+        // Part E.2 step "log every update" -- here, logs the warmup accumulation and the
+        // single freeze event. No-op if path is empty.
         void OpenLog(const std::string &path);
 
-        // residuals: physical-unit (unweighted) residuals for this window. freezeLidar:
-        // Part E.2 guard -- skip the LiDAR update this window if the scan is degenerate
-        // (a correlated association error would otherwise bias sigma_L).
-        void Update(double windowEndTime, const std::vector<double> &lidarResiduals,
-                    const std::vector<double> &dopplerResiduals, bool freezeLidar);
+        // Call once per window. During warmup, pools residuals (lidarResiduals only if
+        // !lidarDegenerate, matching the guideline's E.2 guard: a correlated association
+        // error in degenerate scans would otherwise bias the LiDAR estimate). Once the
+        // warmup window count is reached, computes sigma_L/sigma_D once from the pooled
+        // residuals (or leaves them at their initial value if too few samples were
+        // collected) and freezes; subsequent calls are then no-ops.
+        void Accumulate(double windowEndTime, const std::vector<double> &lidarResiduals,
+                         const std::vector<double> &dopplerResiduals, bool lidarDegenerate);
 
         double SigmaL() const { return sigmaL_; }
         double SigmaD() const { return sigmaD_; }
+        bool IsFrozen() const { return frozen_; }
 
     private:
         static double RobustSigma(const std::vector<double> &residuals);
-        double Smooth(double sigmaPrev, double sigmaHat, double sigmaInit) const;
+        void Freeze(double windowEndTime);
 
         double sigmaL_, sigmaD_;
         const double sigmaLInit_, sigmaDInit_;
         const CalibrationConfig cfg_;
+        std::vector<double> lidarPool_, dopplerPool_;
+        int windowCount_ = 0;
+        bool frozen_ = false;
         std::ofstream logFile_;
     };
 

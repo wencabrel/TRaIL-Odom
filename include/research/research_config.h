@@ -26,29 +26,25 @@ namespace trail::research {
         static AblationConfig FromEnvironment();
     };
 
-    // Phase 4 (Part H / D.1) calibration: online noise variance-component estimation
-    // (E.2, "CAL") and the robust Doppler loss fix (E.4, "ROB" / fact F10). Both default
-    // to upstream (V4) behaviour: no calibration, and the Cauchy loss stays unused
-    // (passed as nullptr) exactly as the upstream bug does.
+    // Phase 4 (Part H / D.1) calibration: noise variance-component estimation (E.2,
+    // "CAL") and the robust Doppler loss fix (E.4, "ROB" / fact F10). Both default to
+    // upstream (V4) behaviour: no calibration, and the Cauchy loss stays unused (passed
+    // as nullptr) exactly as the upstream bug does.
+    //
+    // CAL is BATCH, not per-window online (a deviation from the guideline's literal
+    // Part E.2 steps 4-5 spec) -- see noise_calibrator.h's header comment for why: the
+    // per-window online version was built, smoke-tested, and found to diverge
+    // catastrophically (ATE 7-78m vs V4's ~1-2m) due to a redundancy-free MAD estimator
+    // collapsing on small per-window residual counts. A first attempted fix (tighter
+    // clamp) did not resolve it either, so the whole per-window approach was replaced.
     struct CalibrationConfig {
         bool EnableNoiseCalibration = false;    // CAL: E.2 variance component estimation
         bool EnableRobustDopplerLoss = false;   // ROB: E.4, the F10 fix
         double RobustLossScale = 2.0;           // Cauchy c, in whitened units (E.4)
-        double SmoothingBeta = 0.05;            // E.2 step 4
-        // E.2 step 4, relative to each sigma's initial value. ClampMin tightened from the
-        // guideline's literal 0.2 to 0.8 after diagnosing a real collapse: with only
-        // 7-44 Doppler residuals per window and a heavily-parameterized spline, the
-        // redundancy-free MAD estimator (ρ_g ~ n_g, no Part E.2 Jacobian/covariance
-        // correction -- out of scope here, see docs/DECISIONS.md) regularly measured
-        // sigma_D_hat ~1e-5 m/s, two to three orders of magnitude below any physically
-        // plausible Doppler noise -- a measurement artifact of near-perfect per-window
-        // fits, not genuine noise. Left uncorrected, this drove sigma_D to its clamp
-        // floor and caused catastrophic divergence (ATE 7-78m vs V4's ~1-2m). 0.8 caps
-        // how far the uncorrected estimator is trusted to move sigma downward from the
-        // upstream-assumed value while still allowing upward correction (ClampMax=5.0
-        // unchanged) and smoothing (SmoothingBeta) toward it over time.
-        double ClampMin = 0.8, ClampMax = 5.0;
-        double FreezeKappaThresh = 5.0;         // E.2 guard: freeze sigma_L when the LiDAR scan is degenerate
+        int WarmupWindows = 1000;               // ~20s at the default 50Hz incremental-opt rate
+        int MinPooledSamples = 200;              // below this, keep the initial sigma unchanged
+        double ClampMin = 0.3, ClampMax = 3.0;  // sanity bounds on the single pooled estimate, relative to initial
+        double FreezeKappaThresh = 5.0;         // E.2 guard: exclude LiDAR residuals from degenerate windows
         std::string LogPath;                    // E.2 step "log every update"; empty = off
 
         static CalibrationConfig FromEnvironment();

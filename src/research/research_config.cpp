@@ -17,6 +17,12 @@ namespace trail::research {
             if (v == nullptr || v[0] == '\0') { return defaultValue; }
             return std::strtod(v, nullptr);
         }
+
+        int EnvInt(const char *name, int defaultValue) {
+            const char *v = std::getenv(name);
+            if (v == nullptr || v[0] == '\0') { return defaultValue; }
+            return std::atoi(v);
+        }
     }  // namespace
 
     AblationConfig AblationConfig::FromEnvironment() {
@@ -35,7 +41,8 @@ namespace trail::research {
         cfg.EnableNoiseCalibration = EnvFlag("TRAIL_RESEARCH_CALIBRATION_CAL", cfg.EnableNoiseCalibration);
         cfg.EnableRobustDopplerLoss = EnvFlag("TRAIL_RESEARCH_CALIBRATION_ROB", cfg.EnableRobustDopplerLoss);
         cfg.RobustLossScale = EnvDouble("TRAIL_RESEARCH_CALIBRATION_ROB_SCALE", cfg.RobustLossScale);
-        cfg.SmoothingBeta = EnvDouble("TRAIL_RESEARCH_CALIBRATION_BETA", cfg.SmoothingBeta);
+        cfg.WarmupWindows = EnvInt("TRAIL_RESEARCH_CALIBRATION_WARMUP_WINDOWS", cfg.WarmupWindows);
+        cfg.MinPooledSamples = EnvInt("TRAIL_RESEARCH_CALIBRATION_MIN_POOLED", cfg.MinPooledSamples);
         cfg.ClampMin = EnvDouble("TRAIL_RESEARCH_CALIBRATION_CLAMP_MIN", cfg.ClampMin);
         cfg.ClampMax = EnvDouble("TRAIL_RESEARCH_CALIBRATION_CLAMP_MAX", cfg.ClampMax);
         cfg.FreezeKappaThresh = EnvDouble("TRAIL_RESEARCH_CALIBRATION_FREEZE_KAPPA", cfg.FreezeKappaThresh);
