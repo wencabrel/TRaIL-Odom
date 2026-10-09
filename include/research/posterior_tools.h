@@ -40,7 +40,11 @@ namespace trail::research {
         static VelocityCovarianceLogger &Instance();
         void Open(const std::string &path);
         bool IsEnabled() const { return file_.is_open(); }
-        void LogWindow(double t, const Eigen::Vector3d &v, bool ok, const Eigen::Matrix3d &Sigma_v);
+        // weak_axis: world-frame primary weak-direction unit vector (Part E.1), if any
+        // existed this window (has_weak_axis=false -> window was well-conditioned; the
+        // row logs NaN for ux,uy,uz and is excluded from directional NEES).
+        void LogWindow(double t, const Eigen::Vector3d &v, bool ok, const Eigen::Matrix3d &Sigma_v,
+                       bool has_weak_axis, const Eigen::Vector3d &weak_axis);
 
     private:
         VelocityCovarianceLogger() = default;

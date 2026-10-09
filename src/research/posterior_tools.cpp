@@ -80,11 +80,12 @@ namespace trail::research {
         std::lock_guard<std::mutex> lock(mutex_);
         if (path.empty() || file_.is_open()) { return; }
         file_.open(path, std::ios::out | std::ios::trunc);
-        file_ << "t,vx,vy,vz,ok,sxx,sxy,sxz,syy,syz,szz\n";
+        file_ << "t,vx,vy,vz,ok,sxx,sxy,sxz,syy,syz,szz,has_weak_axis,ux,uy,uz\n";
     }
 
     void VelocityCovarianceLogger::LogWindow(double t, const Eigen::Vector3d &v, bool ok,
-                                              const Eigen::Matrix3d &Sigma_v) {
+                                              const Eigen::Matrix3d &Sigma_v,
+                                              bool has_weak_axis, const Eigen::Vector3d &weak_axis) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!file_.is_open()) { return; }
         file_ << std::fixed << std::setprecision(9) << t << ','
@@ -93,9 +94,16 @@ namespace trail::research {
         if (ok) {
             file_ << std::setprecision(12) << Sigma_v(0, 0) << ',' << Sigma_v(0, 1) << ','
                   << Sigma_v(0, 2) << ',' << Sigma_v(1, 1) << ',' << Sigma_v(1, 2) << ','
-                  << Sigma_v(2, 2) << '\n';
+                  << Sigma_v(2, 2) << ',';
         } else {
-            file_ << ",,,,,\n";
+            file_ << ",,,,,,";
+        }
+        file_ << (has_weak_axis ? 1 : 0) << ',';
+        if (has_weak_axis) {
+            file_ << std::setprecision(9) << weak_axis.x() << ',' << weak_axis.y() << ','
+                  << weak_axis.z() << '\n';
+        } else {
+            file_ << ",,\n";
         }
     }
 

@@ -1680,7 +1680,23 @@ namespace trail {
                     bool cov_ok = research::ComputeVelocityCovariance(
                         *re_estimator, covPoseSpline, eTime, Sigma_v, covUseDenseSvd_);
                     Eigen::Vector3d v_at_eTime = covPoseSpline.Velocity(eTime);
-                    research::VelocityCovarianceLogger::Instance().LogWindow(eTime, v_at_eTime, cov_ok, Sigma_v);
+
+                    // World-frame primary weak axis (Part E.1): U_d^W = R(t) . R_LtoB . U_d
+                    bool has_weak_axis = degenerate_dim > 0;
+                    Eigen::Vector3d weak_axis_world = Eigen::Vector3d::Zero();
+                    if (has_weak_axis) {
+                        auto &so3SplineForWeak = splines->GetSo3Spline(Configor::Preference::SO3Spline);
+                        Sophus::SO3d SO3_BtoW = so3SplineForWeak.Evaluate(eTime);
+                        Eigen::Vector3d u_lidar = degenerate_basis.row(0).transpose().cast<double>();
+                        weak_axis_world = SO3_BtoW.matrix() * SO3_LtoB.matrix() * u_lidar;
+                    }
+
+                    // Match poses.txt's time convention (trail.cpp:179) so downstream
+                    // GT-alignment scripts can compare timestamps directly.
+                    const double logEpoch = configor->preference.OutputResultsWithTimeAligned
+                                                 ? 0.0 : *dataMagr->GetTRaILTimeEpoch();
+                    research::VelocityCovarianceLogger::Instance().LogWindow(
+                        eTime + logEpoch, v_at_eTime, cov_ok, Sigma_v, has_weak_axis, weak_axis_world);
                 }
 
                 re_estimator->RemoveResidualBlock(baPrioriId);
