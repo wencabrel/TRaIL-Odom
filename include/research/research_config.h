@@ -48,20 +48,26 @@ namespace trail::research {
         // guideline's own kappa_thresh=5 (same constant as the reweight trigger, F2) is
         // NOT usable here: measured empirically on Park1, kappa is NEVER below 24 (min
         // 24.4 over 751 windows) -- with threshold=5 the guard excludes every single
-        // window, so sigma_L could never calibrate at all, leaving CAL only able to
-        // touch Doppler (the less-miscalibrated sensor per Part G/the toy simulation).
-        // Defaulted to effectively disabled (a very large value) so sigma_L actually
-        // gets a chance to calibrate, which the literal threshold never allowed.
-        // CAUTION, learned the hard way: a single test with the guard disabled looked
-        // great (Park1 ATE 0.608m, near V4), but did NOT replicate under a proper 3-rep
-        // comparison (6.2-6.8m on Park1, 3.6-181m on BikeTunnel1 -- see
-        // docs/reports/phase4.md). This dataset's own run-to-run variance (even for the
-        // unmodified V0 baseline, with no calibration at all) is large enough that no
-        // single-digit-rep test of this threshold choice is trustworthy either way;
-        // resolving which freeze threshold is actually better requires the larger
-        // many-rep comparison this value is being carried into, not another few-rep
-        // test. See docs/OPEN_QUESTIONS.md.
-        double FreezeKappaThresh = 1e9;
+        // window, so sigma_L never calibrates at all, leaving CAL only able to touch
+        // Doppler (the less-miscalibrated sensor per Part G/the toy simulation). This
+        // IS the intended, safe behaviour, not a bug to route around: we tried disabling
+        // the guard (FreezeKappaThresh=1e9) and root-caused why that is actively harmful,
+        // not just "didn't help" -- see the full writeup in docs/OPEN_QUESTIONS.md.
+        // Summary: BikeTunnel1 (and, less severely, Park1) are near-degenerate LiDAR
+        // geometries throughout (kappa measured up to 8512, never below ~24 anywhere on
+        // Park1), which is exactly the condition the guard exists to exclude. With the
+        // guard disabled, pooling residuals from these degenerate windows inflated
+        // sigma_L to the clamp ceiling (3x initial, confirmed via calib.csv on a
+        // diagnostic run -- both sigma_L and sigma_D froze at exactly ClampMax, meaning
+        // the raw unclamped MAD estimate was even larger), globally deflating LiDAR
+        // weight including in the directions that most need trust. A properly-powered
+        // 10-rep comparison (results/summaries/eval_traj.csv, variant=CAL) then showed
+        // catastrophic ATE with the guard disabled: ~120m mean on BikeTunnel1 (vs V0's
+        // ~26m, V4's ~2m) and ~8m on Park1 (vs V0's ~4m, V4's ~0.8m). Reverted to the
+        // literal guideline value; CAL therefore only ever calibrates Doppler on this
+        // dataset, which is the safe, non-catastrophic, and honestly-weaker form of H1
+        // that the 10-rep comparison should be re-run against.
+        double FreezeKappaThresh = 5.0;
         std::string LogPath;                    // E.2 step "log every update"; empty = off
 
         static CalibrationConfig FromEnvironment();
