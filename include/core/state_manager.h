@@ -25,6 +25,7 @@
 #include "core/bias_filter.h"
 #include "research/research_config.h"
 #include "research/noise_calibrator.h"
+#include "research/degeneracy_aware_icp.h"
 #include <memory>
 #include <tuple>
 
@@ -119,6 +120,7 @@ namespace trail {
 
         research::AblationConfig ablationCfg;
         research::CalibrationConfig calibCfg;
+        research::IcpDegeneracyConfig icpCfg;
         bool covLogEnabled_ = false;
         bool covUseDenseSvd_ = false;
         std::unique_ptr<research::NoiseCalibrator> noiseCalibrator_;

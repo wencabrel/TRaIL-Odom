@@ -52,6 +52,7 @@ namespace trail {
                   covUseDenseSvd_ = researchCfg.CovarianceUseDenseSvd;
                   ablationCfg = researchCfg.Ablation;
                   calibCfg = researchCfg.Calibration;
+                  icpCfg = researchCfg.IcpDegeneracy;
                   if (calibCfg.EnableNoiseCalibration) {
                       noiseCalibrator_ = std::make_unique<research::NoiseCalibrator>(
                           1.0 / this->configor->prior.LiDARWeight,
@@ -959,7 +960,33 @@ namespace trail {
         Sophus::SE3d T_icp = Sophus::SE3d();
         for (int j = 0; j < 100; ++j) {
             const auto &[JTJ, JTr] = BuildLinearSystem(source, kernel, 1.0);
-            const Eigen::Vector6d dx = JTJ.ldlt().solve(-JTr);
+
+            Eigen::Vector6d dx;
+            // research (Phase 5, Part D.1/H): HARD/SOFT degenerate-direction-aware solves,
+            // replacing the standard pseudo-inverse with an attenuated one along directions
+            // JTJ is degenerate in. Off by default -- upstream's plain .ldlt().solve()
+            // unchanged unless explicitly enabled. See include/research/degeneracy_aware_icp.h.
+            if (icpCfg.EnableSoft) {
+                // Match BuildLinearSystem's own robust-kernel weight exactly (NOT
+                // correspondences[i].weight, which is an unrelated plane-fit confidence
+                // score BuildLinearSystem itself never uses) so that v_i = w*[n; p x n]
+                // is self-consistent with JTJ = sum_i v_i v_i^T.
+                const auto correspondences = KNNDataAssociation(source, 5);
+                const double kernelSq = kernel * kernel;
+                std::vector<research::SoftCorrespondence> softCorr;
+                softCorr.reserve(correspondences.size());
+                for (const auto &c : correspondences) {
+                    const double rPlanar = (c.p - c.q).dot(c.n);
+                    const double w = kernelSq / ((kernel + rPlanar * rPlanar) * (kernel + rPlanar * rPlanar));
+                    softCorr.push_back({c.p, c.n, w});
+                }
+                dx = research::SoftSolve(JTJ, JTr, softCorr, icpCfg.SigmaP, icpCfg.SigmaN,
+                                          icpCfg.SoftTargetSnr).dx;
+            } else if (icpCfg.EnableHard) {
+                dx = research::HardSolve(JTJ, JTr, ablationCfg.KappaThresh).dx;
+            } else {
+                dx = JTJ.ldlt().solve(-JTr);
+            }
             const Sophus::SE3d estimation = Sophus::SE3d::exp(dx);
             TransformPoints(estimation, source);
             // Update iterations

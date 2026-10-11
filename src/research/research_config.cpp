@@ -51,6 +51,16 @@ namespace trail::research {
         return cfg;
     }
 
+    IcpDegeneracyConfig IcpDegeneracyConfig::FromEnvironment() {
+        IcpDegeneracyConfig cfg;
+        cfg.EnableHard = EnvFlag("TRAIL_RESEARCH_ICP_HARD", cfg.EnableHard);
+        cfg.EnableSoft = EnvFlag("TRAIL_RESEARCH_ICP_SOFT", cfg.EnableSoft);
+        cfg.SigmaP = EnvDouble("TRAIL_RESEARCH_ICP_SIGMA_P", cfg.SigmaP);
+        cfg.SigmaN = EnvDouble("TRAIL_RESEARCH_ICP_SIGMA_N", cfg.SigmaN);
+        cfg.SoftTargetSnr = EnvDouble("TRAIL_RESEARCH_ICP_SOFT_SNR", cfg.SoftTargetSnr);
+        return cfg;
+    }
+
     ResearchConfig ResearchConfig::FromEnvironment() {
         ResearchConfig cfg;
         const char *scanLogPath = std::getenv("TRAIL_RESEARCH_SCAN_LOG_PATH");
@@ -66,6 +76,7 @@ namespace trail::research {
         cfg.CovarianceUseDenseSvd = EnvFlag("TRAIL_RESEARCH_COVARIANCE_DENSE_SVD", cfg.CovarianceUseDenseSvd);
         cfg.Ablation = AblationConfig::FromEnvironment();
         cfg.Calibration = CalibrationConfig::FromEnvironment();
+        cfg.IcpDegeneracy = IcpDegeneracyConfig::FromEnvironment();
         return cfg;
     }
 

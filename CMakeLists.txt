@@ -166,6 +166,11 @@ if(BUILD_TESTING)
   # paths rather than trail_node's $ORIGIN-relative INSTALL_RPATH above.
   set_target_properties(test_velocity_jacobian PROPERTIES
     BUILD_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj-install/lib;${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj/thirdparty/tiny-viewer-install/lib")
+
+  ament_add_gtest(test_degeneracy_aware_icp test/test_degeneracy_aware_icp.cpp)
+  target_link_libraries(test_degeneracy_aware_icp trail_core)
+  set_target_properties(test_degeneracy_aware_icp PROPERTIES
+    BUILD_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj-install/lib;${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj/thirdparty/tiny-viewer-install/lib")
 endif()
 
 ament_package()
