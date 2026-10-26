@@ -13,19 +13,22 @@ namespace trail::research {
         if (path.empty() || file_.is_open()) { return; }
         file_.open(path, std::ios::out | std::ios::trunc);
         file_ << "window_end_time,kappa,degenerate_dim,sphericity,lambda_min,lambda_mid,"
-                 "lambda_max,gamma,n_radar_inliers,n_lidar_points,reweight_ms\n";
+                 "lambda_max,gamma,n_radar_inliers,n_lidar_points,reweight_ms,"
+                 "radar_subspace_cond,sphericity_paper\n";
     }
 
     void ScanLogger::LogWindow(double windowEndTime, double kappa, int degenerateDim,
                                 double sphericity, double lambdaMin, double lambdaMid,
                                 double lambdaMax, double gamma, std::size_t nRadarInliers,
-                                std::size_t nLidarPoints, double reweightMs) {
+                                std::size_t nLidarPoints, double reweightMs,
+                                double radarSubspaceCond, double sphericityPaper) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!file_.is_open()) { return; }
         file_ << std::fixed << std::setprecision(9) << windowEndTime << ','
               << std::setprecision(6) << kappa << ',' << degenerateDim << ','
               << sphericity << ',' << lambdaMin << ',' << lambdaMid << ',' << lambdaMax << ','
-              << gamma << ',' << nRadarInliers << ',' << nLidarPoints << ',' << reweightMs << '\n';
+              << gamma << ',' << nRadarInliers << ',' << nLidarPoints << ',' << reweightMs << ','
+              << radarSubspaceCond << ',' << sphericityPaper << '\n';
     }
 
 }  // namespace trail::research

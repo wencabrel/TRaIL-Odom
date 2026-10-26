@@ -23,6 +23,35 @@ namespace trail::research {
         double KappaThresh = 5.0;          // weak-axis / reweight-trigger condition number
         double Eta = 2.2;                  // softmax temperature for alpha reweight
 
+        // Found 2026-10-26 (Airfield1, where every adaptive-weighting variant was WORSE
+        // than V0's no-reweighting 0.304m -- V4 0.356m, gamma-only V3 0.403m; the phase-2
+        // report's "Airfield1 insensitive to every ablation" was a mislabel of its own
+        // table). The paper gates the radar boost on radar actually observing the LiDAR-
+        // degenerate subspace, stated as cond(Z Z^T) < 30 (docs/FACTS.md F3). Upstream's
+        // isRadarSubspaceObservable instead does a numerical-rank check with rel_tol=1e-8
+        // (state_manager.cpp), i.e. accepts conditioning up to ~1e8 -- two barely non-
+        // parallel radar targets pass, and gamma then multiplies every radar weight by up
+        // to ~50x. When on, a window counts as radar-observable only if it ALSO meets the
+        // paper's own conditioning bound (RadarCondMax, default = the paper's 30, not a
+        // tuned value). Same definition feeds every consumer of degenerate_observable
+        // (alpha/gamma/zero-vel boost, and PROXOBS's prox gate). Off by default (exact
+        // upstream/V4 behaviour unchanged).
+        bool RadarCondGate = false;
+        double RadarCondMax = 30.0;
+
+        // Found 2026-10-26, same Airfield1 investigation: V4's extra error over V0 is
+        // concentrated in a ~100s stretch where gamma sits at ~30-37 continuously (V4 better
+        // than V0 at moderate gamma, much worse there). The paper defines gamma's sphericity
+        // on N, "the LiDAR plane normal matrix" = sum n n^T (docs/2609.03561v1.pdf Sec III-G
+        // eq. 18 -- the gamma formula itself, 1/max(S, 1e-3), matches the code exactly);
+        // the code instead builds it as sum planarity*n n^T (rms.cpp, docs/FACTS.md F1),
+        // which down-weights less-planar surfaces and so makes N look more anisotropic than
+        // the paper's definition -> smaller S -> larger gamma. When on, the degeneracy
+        // detector (kappa, degenerate basis, sphericity -> gamma, H_Ld) uses the paper's
+        // unweighted N (RMS::Ntt) instead. Off by default (exact upstream/V4 behaviour).
+        bool PaperNormalMatrix = false;
+
+
         // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
         // (0.354m ours vs 0.183m paper, V4/V5 alike): state_manager.cpp's radar inlier
         // filter (~line 1385) computes a per-target inlier/outlier split using LIN_VEL (a

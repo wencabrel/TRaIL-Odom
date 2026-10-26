@@ -22,7 +22,8 @@ namespace trail::research {
         void LogWindow(double windowEndTime, double kappa, int degenerateDim,
                         double sphericity, double lambdaMin, double lambdaMid,
                         double lambdaMax, double gamma, std::size_t nRadarInliers,
-                        std::size_t nLidarPoints, double reweightMs);
+                        std::size_t nLidarPoints, double reweightMs,
+                        double radarSubspaceCond, double sphericityPaper);
 
     private:
         ScanLogger() = default;

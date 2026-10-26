@@ -33,6 +33,9 @@ namespace trail::research {
         cfg.EnableZeroVelBoost = EnvFlag("TRAIL_RESEARCH_ABLATION_ZEROVEL", cfg.EnableZeroVelBoost);
         cfg.KappaThresh = EnvDouble("TRAIL_RESEARCH_ABLATION_KAPPA_THRESH", cfg.KappaThresh);
         cfg.Eta = EnvDouble("TRAIL_RESEARCH_ABLATION_ETA", cfg.Eta);
+        cfg.RadarCondGate = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_COND_GATE", cfg.RadarCondGate);
+        cfg.RadarCondMax = EnvDouble("TRAIL_RESEARCH_ABLATION_RADAR_COND_MAX", cfg.RadarCondMax);
+        cfg.PaperNormalMatrix = EnvFlag("TRAIL_RESEARCH_ABLATION_PAPER_N", cfg.PaperNormalMatrix);
         cfg.FixRadarFilterFallback = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_FILTER_FIX", cfg.FixRadarFilterFallback);
         cfg.FixRadarProxObservabilityGate = EnvFlag("TRAIL_RESEARCH_ABLATION_PROX_OBS_GATE", cfg.FixRadarProxObservabilityGate);
         cfg.PlaneResThreshScale = EnvDouble("TRAIL_RESEARCH_ABLATION_PLANE_RES_SCALE", cfg.PlaneResThreshScale);

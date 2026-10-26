@@ -1532,8 +1532,23 @@ namespace trail {
 
         spdlog::stopwatch sw_reweight;
 
+        // research: which normal matrix drives the degeneracy detector / gamma. Upstream
+        // uses the planarity-weighted Htt; the paper defines N unweighted (Ntt). See
+        // AblationConfig::PaperNormalMatrix.
+        const Eigen::Matrix3f &N_deg = ablationCfg.PaperNormalMatrix ? rms.Ntt : rms.Htt;
+        // Always logged, regardless of the flag: sphericity under the paper's definition.
+        double sphericity_paper = 0.0;
         {
-            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3f> es(rms.Htt);
+            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3f> es_p(rms.Ntt);
+            if (es_p.info() == Eigen::Success) {
+                const Eigen::Vector3f ev = es_p.eigenvalues();
+                sphericity_paper = std::cbrt(std::max(0.0f, ev(0) * ev(1) * ev(2))) /
+                                   ((ev(0) + ev(1) + ev(2)) / 3.0 + eps);
+            }
+        }
+
+        {
+            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3f> es(N_deg);
             if (es.info() == Eigen::Success) {
                 // eigenvalues are ascending: λ0 ≤ λ1 ≤ λ2
                 Eigen::Vector3f eval = es.eigenvalues();
@@ -1619,6 +1634,9 @@ namespace trail {
         // prox's own gate (further down, ablationCfg.EnableRadarProx) never consulted it.
         // Hoisted here so PROXFIX can read it there too.
         bool degenerate_observable = false;
+        // research: cond(Z Z^T) of radar's coverage of the LiDAR-degenerate subspace, logged
+        // per window; NaN when the gate below doesn't run. See AblationConfig::RadarCondGate.
+        double radar_subspace_cond = std::numeric_limits<double>::quiet_NaN();
         if (kappa > kappa_thresh && degenerate_dim > 0 && inlier_radarData.size() > 0) {
 
             const Eigen::Matrix3d R_LtoR = SO3_RtoB.matrix().transpose() * SO3_LtoB.matrix();
@@ -1631,6 +1649,21 @@ namespace trail {
 
             // Radar Degeneracy Subspace Observability Check
             degenerate_observable = isRadarSubspaceObservable(Z);
+
+            radar_subspace_cond = 1.0;
+            if (degenerate_dim > 1) {
+                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es_z(Z * Z.transpose());
+                if (es_z.info() == Eigen::Success) {
+                    const double ev_min = es_z.eigenvalues().minCoeff();
+                    const double ev_max = es_z.eigenvalues().maxCoeff();
+                    radar_subspace_cond = ev_max / std::max(ev_min, 1e-12);
+                } else {
+                    radar_subspace_cond = std::numeric_limits<double>::infinity();
+                }
+            }
+            if (ablationCfg.RadarCondGate && degenerate_observable) {
+                degenerate_observable = radar_subspace_cond <= ablationCfg.RadarCondMax;
+            }
             if(degenerate_observable){
                 if (ablationCfg.EnableAlphaReweight) {
                     reweightingRadarMeasurement(radar_weight, Z, eta);
@@ -1639,7 +1672,7 @@ namespace trail {
                 // (2) Build H_Ld (LiDAR Hessian projected to degenerate subspace)
                 // degenerate_basis: (deg_dim x 3) float -> double
                 Eigen::MatrixXd B = degenerate_basis.cast<double>();                 // m x 3
-                Eigen::MatrixXd Htt_d = rms.Htt.cast<double>();                      // 3 x 3
+                Eigen::MatrixXd Htt_d = N_deg.cast<double>();                        // 3 x 3
                 Eigen::MatrixXd H_Ld = B * Htt_d * B.transpose();                    // m x m
 
                 // (3) Build H_Rd (Radar Hessian inside degenerate subspace)
@@ -1705,7 +1738,8 @@ namespace trail {
                 eTime, static_cast<double>(kappa), degenerate_dim, sphericity,
                 static_cast<double>(lambda_min), static_cast<double>(lambda_mid),
                 static_cast<double>(lambda_max), gamma_for_log, inlier_radarData.size(),
-                frame_downsample.size(), sw_reweight.elapsed().count() * 1000.0);
+                frame_downsample.size(), sw_reweight.elapsed().count() * 1000.0,
+                radar_subspace_cond, sphericity_paper);
         }
 
         std::vector<int> sample_idx(frame_downsample.size(), 0);
