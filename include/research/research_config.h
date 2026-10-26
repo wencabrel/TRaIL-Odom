@@ -51,6 +51,21 @@ namespace trail::research {
         // unweighted N (RMS::Ntt) instead. Off by default (exact upstream/V4 behaviour).
         bool PaperNormalMatrix = false;
 
+        // Found 2026-10-26, Airfield1 investigation: V4 runs 1-4% slow in exactly the
+        // stretch where gamma ~30 lets radar dominate (V0 ~1.00 vs GT chord). Comparing the
+        // radar's own per-scan inlier LSQ ego-velocity (raw bag) with the radar-frame
+        // velocity implied by V0's trajectory + extrinsic (no GT): x agrees (ratio 0.995
+        // Airfield1 / 0.977 Park1) but z is halved (0.487 / 0.491), constant over time --
+        // the errors-in-variables (regression-dilution) signature of noisy TI elevation
+        // angles; a pure extrinsic pitch error does not fit (it predicts x 0.957 / 0.940).
+        // The radar is pitched ~20 deg, so ~0.32|v| lies on its z axis and the boosted radar
+        // drags velocity ~9 deg off and ~4% slow. When != 1, every radar target's Doppler is
+        // modelled with its elevation component shrunk by lambda (regression calibration):
+        // v_r = -(u_x v_x + u_y v_y + lambda u_z v_z). lambda = 0.5 is the measured sensor
+        // constant, identical for all sequences. Default 1.0 = exact upstream behaviour.
+        double RadarElevShrink = 1.0;
+
+
 
         // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
         // (0.354m ours vs 0.183m paper, V4/V5 alike): state_manager.cpp's radar inlier

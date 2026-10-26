@@ -1338,6 +1338,20 @@ namespace trail {
         auto radarData = dataMagr->ExtractRadarDataPieceSafely(sTime, eTime);
         auto lidarData = dataMagr->ExtractLiDARDataPieceSafely(sTime, eTime+0.001);
 
+        // research: radar elevation regression calibration (AblationConfig::RadarElevShrink).
+        // Model v_r = -(u_x v_x + u_y v_y + lambda u_z v_z); realised by copying each target
+        // with z' = lambda z and v_r' = v_r |xyz| / |xyz'| so the factor's -xyz'.v/|xyz'|
+        // equals that model exactly. The data manager's own targets are untouched.
+        if (ablationCfg.RadarElevShrink != 1.0) {
+            const double lam = ablationCfg.RadarElevShrink;
+            for (auto &tar: radarData) {
+                const Eigen::Vector3d &xyz = tar->GetTargetXYZ();
+                const Eigen::Vector3d xyz_s(xyz.x(), xyz.y(), lam * xyz.z());
+                tar = RadarTarget::Create(tar->GetTimestamp(), xyz_s,
+                                          tar->GetRadialVelocity() * xyz.norm() / xyz_s.norm());
+            }
+        }
+
         if(lidarData.size()==0){
             spdlog::info("no lidar data for incremental optimization");
             return false;

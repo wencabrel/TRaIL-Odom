@@ -36,6 +36,7 @@ namespace trail::research {
         cfg.RadarCondGate = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_COND_GATE", cfg.RadarCondGate);
         cfg.RadarCondMax = EnvDouble("TRAIL_RESEARCH_ABLATION_RADAR_COND_MAX", cfg.RadarCondMax);
         cfg.PaperNormalMatrix = EnvFlag("TRAIL_RESEARCH_ABLATION_PAPER_N", cfg.PaperNormalMatrix);
+        cfg.RadarElevShrink = EnvDouble("TRAIL_RESEARCH_ABLATION_RADAR_ELEV_SHRINK", cfg.RadarElevShrink);
         cfg.FixRadarFilterFallback = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_FILTER_FIX", cfg.FixRadarFilterFallback);
         cfg.FixRadarProxObservabilityGate = EnvFlag("TRAIL_RESEARCH_ABLATION_PROX_OBS_GATE", cfg.FixRadarProxObservabilityGate);
         cfg.PlaneResThreshScale = EnvDouble("TRAIL_RESEARCH_ABLATION_PLANE_RES_SCALE", cfg.PlaneResThreshScale);
