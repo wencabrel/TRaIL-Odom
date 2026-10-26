@@ -259,7 +259,8 @@ std::vector<t_gfh> RMS::computeGFH(const t_points points_in, const t_indices &in
 
     // Htt += w * (n * n.transpose());
     this->Htt += planarity * (n * n.transpose());
-    
+    this->Ntt += n * n.transpose();
+
   }
 
   return gfh;

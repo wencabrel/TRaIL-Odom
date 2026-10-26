@@ -45,6 +45,10 @@ class RMS {
   // | ----------------------- Public API ----------------------- |
 public:
   Eigen::Matrix3f Htt = Eigen::Matrix3f::Zero();
+  // research: the paper's own "LiDAR plane normal matrix" N = sum n n^T (unweighted), over
+  // the same normals as Htt (which is planarity-weighted, docs/FACTS.md F1). Accumulated
+  // alongside Htt, read only when AblationConfig::PaperNormalMatrix is on.
+  Eigen::Matrix3f Ntt = Eigen::Matrix3f::Zero();
   RMS(size_t K, float lambda, float voxel_input, float voxel_output);
   pcl::PointCloud<pcl::PointXYZ>::Ptr vectorEigenToPCL(const std::vector<Eigen::Vector3d> &frame);
   t_indices sample(std::vector<Eigen::Vector3d> &frame, std::vector<double> &timestamps);
