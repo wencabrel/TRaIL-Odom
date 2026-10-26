@@ -1711,7 +1711,16 @@ namespace trail {
                 // Gamma schedule: gamma = 1 / max(S(N), S_min)
                 const double sph = static_cast<double>(sphericity);
                 const double sph_min = 1e-3;
-                const double gamma = 1.0 / std::max(sph, sph_min);
+                double gamma = 1.0 / std::max(sph, sph_min);
+                // research: AblationConfig::GammaInfoEqualize -- radar boost that raises the
+                // weakest LiDAR direction's information to that of the weakest well-constrained
+                // one (weights multiply residuals, so information scales with gamma^2).
+                if (ablationCfg.GammaInfoEqualize && degenerate_dim > 0) {
+                    const double lam_next = degenerate_dim == 1 ? static_cast<double>(lambda_mid)
+                                                                : static_cast<double>(lambda_max);
+                    gamma = std::clamp(std::sqrt(lam_next / std::max(static_cast<double>(lambda_min), 1e-9)),
+                                       1.0, 1.0 / sph_min);
+                }
                 gamma_for_log = gamma;
 
                 // (4) Final combined degenerate-subspace Hessian (for diagnostics / design)

@@ -39,6 +39,7 @@ namespace trail::research {
         cfg.RadarElevShrink = EnvDouble("TRAIL_RESEARCH_ABLATION_RADAR_ELEV_SHRINK", cfg.RadarElevShrink);
         cfg.EstimateImuBias = EnvFlag("TRAIL_RESEARCH_ABLATION_EST_BIAS", cfg.EstimateImuBias);
         cfg.EstimateGravity = EnvFlag("TRAIL_RESEARCH_ABLATION_EST_GRAVITY", cfg.EstimateGravity);
+        cfg.GammaInfoEqualize = EnvFlag("TRAIL_RESEARCH_ABLATION_GAMMA_INFO", cfg.GammaInfoEqualize);
         cfg.FixRadarFilterFallback = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_FILTER_FIX", cfg.FixRadarFilterFallback);
         cfg.FixRadarProxObservabilityGate = EnvFlag("TRAIL_RESEARCH_ABLATION_PROX_OBS_GATE", cfg.FixRadarProxObservabilityGate);
         cfg.PlaneResThreshScale = EnvDouble("TRAIL_RESEARCH_ABLATION_PLANE_RES_SCALE", cfg.PlaneResThreshScale);

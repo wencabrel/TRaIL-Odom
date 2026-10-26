@@ -88,7 +88,16 @@ namespace trail::research {
         // Departs from the paper ("kept fixed thereafter"). Off by default (exact upstream).
         bool EstimateGravity = false;
 
-
+        // Found 2026-10-26, BikeTunnel1: the LiDAR is 1-D degenerate along the tunnel
+        // (lambda ~ 0.9 / 80 / 163) yet gamma = 1/S(N) is only ~3.6, because sphericity barely
+        // reacts when a single direction is weak; the return leg then runs 3-7% faster than an
+        // accurate radar while an attitude/gravity error leaks into the forward axis. When on,
+        // gamma = sqrt(lambda_{d+1} / lambda_min) (d = degenerate_dim; lambda_{d+1} = weakest
+        // non-degenerate eigenvalue), clamped to [1, 1/S_min]: the radar boost that brings the
+        // weakest LiDAR direction's information up to the weakest well-constrained direction's
+        // (information scales with weight^2, FACTS F9). No tuned constants; same rule for every
+        // sequence. Departs from the paper's eq. 18. Off by default (exact upstream).
+        bool GammaInfoEqualize = false;
 
 
         // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
