@@ -167,9 +167,19 @@ if(BUILD_TESTING)
   set_target_properties(test_velocity_jacobian PROPERTIES
     BUILD_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj-install/lib;${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj/thirdparty/tiny-viewer-install/lib")
 
-  ament_add_gtest(test_degeneracy_aware_icp test/test_degeneracy_aware_icp.cpp)
-  target_link_libraries(test_degeneracy_aware_icp trail_core)
-  set_target_properties(test_degeneracy_aware_icp PROPERTIES
+  ament_add_gtest(test_degeneracy_aware_lidar_weight test/test_degeneracy_aware_lidar_weight.cpp)
+  target_link_libraries(test_degeneracy_aware_lidar_weight trail_core)
+  set_target_properties(test_degeneracy_aware_lidar_weight PROPERTIES
+    BUILD_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj-install/lib;${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj/thirdparty/tiny-viewer-install/lib")
+
+  ament_add_gtest(test_lidar_nuisance_factor test/test_lidar_nuisance_factor.cpp)
+  target_link_libraries(test_lidar_nuisance_factor trail_core)
+  set_target_properties(test_lidar_nuisance_factor PROPERTIES
+    BUILD_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj-install/lib;${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj/thirdparty/tiny-viewer-install/lib")
+
+  ament_add_gtest(test_ambiguity_profiler test/test_ambiguity_profiler.cpp)
+  target_link_libraries(test_ambiguity_profiler trail_core)
+  set_target_properties(test_ambiguity_profiler PROPERTIES
     BUILD_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj-install/lib;${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ctraj/thirdparty/tiny-viewer-install/lib")
 endif()
 

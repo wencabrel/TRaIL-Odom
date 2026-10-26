@@ -33,6 +33,9 @@ namespace trail::research {
         cfg.EnableZeroVelBoost = EnvFlag("TRAIL_RESEARCH_ABLATION_ZEROVEL", cfg.EnableZeroVelBoost);
         cfg.KappaThresh = EnvDouble("TRAIL_RESEARCH_ABLATION_KAPPA_THRESH", cfg.KappaThresh);
         cfg.Eta = EnvDouble("TRAIL_RESEARCH_ABLATION_ETA", cfg.Eta);
+        cfg.FixRadarFilterFallback = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_FILTER_FIX", cfg.FixRadarFilterFallback);
+        cfg.FixRadarProxObservabilityGate = EnvFlag("TRAIL_RESEARCH_ABLATION_PROX_OBS_GATE", cfg.FixRadarProxObservabilityGate);
+        cfg.PlaneResThreshScale = EnvDouble("TRAIL_RESEARCH_ABLATION_PLANE_RES_SCALE", cfg.PlaneResThreshScale);
         return cfg;
     }
 
@@ -55,9 +58,29 @@ namespace trail::research {
         IcpDegeneracyConfig cfg;
         cfg.EnableHard = EnvFlag("TRAIL_RESEARCH_ICP_HARD", cfg.EnableHard);
         cfg.EnableSoft = EnvFlag("TRAIL_RESEARCH_ICP_SOFT", cfg.EnableSoft);
-        cfg.SigmaP = EnvDouble("TRAIL_RESEARCH_ICP_SIGMA_P", cfg.SigmaP);
-        cfg.SigmaN = EnvDouble("TRAIL_RESEARCH_ICP_SIGMA_N", cfg.SigmaN);
-        cfg.SoftTargetSnr = EnvDouble("TRAIL_RESEARCH_ICP_SOFT_SNR", cfg.SoftTargetSnr);
+        return cfg;
+    }
+
+    NuisanceConfig NuisanceConfig::FromEnvironment() {
+        NuisanceConfig cfg;
+        cfg.Enable = EnvFlag("TRAIL_RESEARCH_NUIS", cfg.Enable);
+        cfg.SigmaAmb = EnvDouble("TRAIL_RESEARCH_NUIS_SIGMA_AMB", cfg.SigmaAmb);
+        // TRAIL_RESEARCH_OURS enables both the nuisance-shift mechanism (same as
+        // TRAIL_RESEARCH_NUIS) and the Part E.3 profile-likelihood sigma_amb estimator --
+        // "OURS" is NUIS-c plus this one change (where sigma_amb comes from), not a
+        // separate mechanism.
+        if (EnvFlag("TRAIL_RESEARCH_OURS", false)) {
+            cfg.Enable = true;
+            cfg.UseProfileLikelihood = true;
+        }
+        cfg.UseProfileLikelihood = EnvFlag("TRAIL_RESEARCH_NUIS_PROFILE_LIKELIHOOD", cfg.UseProfileLikelihood);
+        cfg.ProfileLikelihoodStep = EnvDouble("TRAIL_RESEARCH_NUIS_PL_STEP", cfg.ProfileLikelihoodStep);
+        cfg.ProfileLikelihoodSigmaMin = EnvDouble("TRAIL_RESEARCH_NUIS_PL_SIGMA_MIN", cfg.ProfileLikelihoodSigmaMin);
+        cfg.ProfileLikelihoodSigmaMax = EnvDouble("TRAIL_RESEARCH_NUIS_PL_SIGMA_MAX", cfg.ProfileLikelihoodSigmaMax);
+        const char *plLogPath = std::getenv("TRAIL_RESEARCH_NUIS_PL_LOG_PATH");
+        if (plLogPath != nullptr && plLogPath[0] != '\0') {
+            cfg.ProfileLikelihoodLogPath = plLogPath;
+        }
         return cfg;
     }
 
@@ -77,6 +100,15 @@ namespace trail::research {
         cfg.Ablation = AblationConfig::FromEnvironment();
         cfg.Calibration = CalibrationConfig::FromEnvironment();
         cfg.IcpDegeneracy = IcpDegeneracyConfig::FromEnvironment();
+        cfg.Nuisance = NuisanceConfig::FromEnvironment();
+        cfg.RadarMap = RadarMapConfig::FromEnvironment();
+        return cfg;
+    }
+
+    RadarMapConfig RadarMapConfig::FromEnvironment() {
+        RadarMapConfig cfg;
+        cfg.Enable = EnvFlag("TRAIL_RESEARCH_RADAR_MAP", cfg.Enable);
+        cfg.Weight = EnvDouble("TRAIL_RESEARCH_RADAR_MAP_WEIGHT", cfg.Weight);
         return cfg;
     }
 

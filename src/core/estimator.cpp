@@ -24,6 +24,8 @@
 #include "factor/rot_prior_factor.hpp"
 #include "factor/gravity_stationary_factor.hpp"
 #include "factor/lidar_point_to_plane_factor.hpp"
+#include "factor/lidar_point_to_plane_nuisance_factor.hpp"
+#include "factor/nuisance_prior_factor.hpp"
 
 namespace trail {
 
@@ -672,6 +674,67 @@ namespace trail {
 
         return id;
 
+    }
+
+    ceres::ResidualBlockId Estimator::AddLiDARPointToPlaneNuisanceFactor(
+            const Estimator::PlaneMatch &match, double weight, TRaILOpt option,
+            const Eigen::Matrix<double, 3, Eigen::Dynamic> &Ud_W, double *delta) {
+        auto time = match.timestamp;
+
+        if (!splines->TimeInRangeForSo3(time, Configor::Preference::SO3Spline)) {
+            return nullptr;
+        }
+        if (!splines->TimeInRangeForRd(time, Configor::Preference::PoseSpline)) {
+            return nullptr;
+        }
+
+        SplineMetaType so3Meta, poseMeta;
+        splines->CalculateSo3SplineMeta(Configor::Preference::SO3Spline, {{time, time}}, so3Meta);
+        splines->CalculateRdSplineMeta(Configor::Preference::PoseSpline, {{time, time}}, poseMeta);
+
+        Eigen::Vector3d p = match.p;
+        Eigen::Vector3d q = match.q;
+        Eigen::Vector3d n = match.n;
+        const int d = static_cast<int>(Ud_W.cols());
+
+        auto costFunc = LiDARPointToPlaneNuisanceFactor<Configor::Prior::SplineOrder>::Create(
+                p, q, n, time, so3Meta, poseMeta, weight, Ud_W
+        );
+
+        for (int i = 0; i < static_cast<int>(so3Meta.NumParameters()); ++i) {
+            costFunc->AddParameterBlock(4);
+        }
+        for (int i = 0; i < static_cast<int>(poseMeta.NumParameters()); ++i) {
+            costFunc->AddParameterBlock(3);
+        }
+        costFunc->AddParameterBlock(d);
+
+        costFunc->SetNumResiduals(1);
+        std::vector<double *> paramBlockVec;
+        paramBlockVec.reserve(so3Meta.NumParameters() + poseMeta.NumParameters() + 1);
+
+        AddSo3KnotsData(
+                paramBlockVec, splines->GetSo3Spline(Configor::Preference::SO3Spline), so3Meta,
+                !TRaILOptOption::IsOptionWith(TRaILOpt::OPT_SO3, option)
+        );
+        AddRdKnotsData(
+                paramBlockVec, splines->GetRdSpline(Configor::Preference::PoseSpline), poseMeta,
+                !TRaILOptOption::IsOptionWith(TRaILOpt::OPT_POS, option)
+        );
+        paramBlockVec.push_back(delta);
+
+        auto id = this->AddResidualBlock(costFunc, nullptr, paramBlockVec);
+
+        return id;
+    }
+
+    ceres::ResidualBlockId Estimator::AddNuisancePriori(double *delta, const Eigen::VectorXd &sigmaAmb) {
+        auto costFunc = NuisancePriorFactor::Create(sigmaAmb);
+        const int d = static_cast<int>(sigmaAmb.size());
+        costFunc->AddParameterBlock(d);
+        costFunc->SetNumResiduals(d);
+        auto id = this->AddResidualBlock(costFunc, nullptr, delta);
+        return id;
     }
 
     void Estimator::AddStationaryGravity(Eigen::Vector3d &acceMean) {

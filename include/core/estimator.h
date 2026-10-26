@@ -128,6 +128,21 @@ namespace trail {
 
         ceres::ResidualBlockId AddLiDARPointToPlaneFactor(const PlaneMatch &match, double weight, TRaILOpt option);
 
+        // research (Phase 5, Part D.1/H/E.3): nuisance-shift LiDAR point-to-plane factor.
+        // Ud_W: 3 x d world-frame degenerate-subspace basis (same per-window matrix for every
+        // call this window). delta: pointer to this window's shared shift parameter block
+        // (size d), added to the Ceres problem by the FIRST call for a given window and
+        // referenced (not re-added) by subsequent calls -- caller is responsible for adding
+        // delta's parameter block and prior exactly once per window (AddNuisancePriori below).
+        ceres::ResidualBlockId AddLiDARPointToPlaneNuisanceFactor(
+            const PlaneMatch &match, double weight, TRaILOpt option,
+            const Eigen::Matrix<double, 3, Eigen::Dynamic> &Ud_W, double *delta);
+
+        // research (Phase 5, Part D.1/H/E.3): prior r_delta,i = delta_i / sigma_amb,i on the
+        // per-window nuisance shift. Adds delta's parameter block to the problem (size =
+        // sigmaAmb.size()) if not already present.
+        ceres::ResidualBlockId AddNuisancePriori(double *delta, const Eigen::VectorXd &sigmaAmb);
+
         ceres::ResidualBlockId AddAcceBiasPriori(const BiasFilter::StatePack &priori, TRaILOpt option);
 
         ceres::ResidualBlockId AddGyroBiasPriori(const BiasFilter::StatePack &priori, TRaILOpt option);

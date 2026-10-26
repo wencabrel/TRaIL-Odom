@@ -53,6 +53,14 @@ namespace trail {
                   ablationCfg = researchCfg.Ablation;
                   calibCfg = researchCfg.Calibration;
                   icpCfg = researchCfg.IcpDegeneracy;
+                  nuisCfg = researchCfg.Nuisance;
+                  radarMapCfg = researchCfg.RadarMap;
+                  if (!nuisCfg.ProfileLikelihoodLogPath.empty()) {
+                      profileLikelihoodLog_.open(nuisCfg.ProfileLikelihoodLogPath, std::ios::out | std::ios::trunc);
+                      if (profileLikelihoodLog_) {
+                          profileLikelihoodLog_ << "window_end_time,axis,sigma_amb,unbounded\n";
+                      }
+                  }
                   if (calibCfg.EnableNoiseCalibration) {
                       noiseCalibrator_ = std::make_unique<research::NoiseCalibrator>(
                           1.0 / this->configor->prior.LiDARWeight,
@@ -767,6 +775,104 @@ namespace trail {
         return out;
     }
 
+    Estimator::PlaneMatches StateManager::RadarPointMapAssociation(const std::list<RadarTarget::Ptr> &radarTargets,
+                             std::size_t K,
+                             double neighbor_sqdist_thresh = 1.0,
+                             double plane_point_res_thresh = 0.1)
+    {
+        const auto &so3Spline = splines->GetSo3Spline(Configor::Preference::SO3Spline);
+        const auto &posSpline = splines->GetRdSpline(Configor::Preference::PoseSpline);
+        const auto &SO3_RtoB = configor->dataStream.CalibParam.SO3_RtoB;
+        const Eigen::Vector3d &POS_RinB = configor->dataStream.CalibParam.POS_RinB;
+
+        std::vector<RadarTarget::Ptr> targets(radarTargets.begin(), radarTargets.end());
+        std::vector<Eigen::Vector3d> points_in_body(targets.size());
+        std::vector<Eigen::Vector3d> points_in_world(targets.size());
+        std::vector<bool> valid(targets.size(), false);
+
+        for (size_t i = 0; i < targets.size(); ++i) {
+            const double t = targets[i]->GetTimestamp();
+            if (t < so3Spline.MinTime() || t >= so3Spline.MaxTime()) continue;
+            if (t < posSpline.MinTime() || t >= posSpline.MaxTime()) continue;
+            const Eigen::Vector3d p_radar = targets[i]->GetTargetXYZ();
+            const Eigen::Vector3d p_body = SO3_RtoB * p_radar + POS_RinB;
+            const auto SO3_BtoB0 = so3Spline.Evaluate(t);
+            const Eigen::Vector3d p_world = SO3_BtoB0 * p_body + posSpline.Evaluate(t);
+            points_in_body[i] = p_body;
+            points_in_world[i] = p_world;
+            valid[i] = true;
+        }
+
+        using It = std::vector<Eigen::Vector3d>::const_iterator;
+        Estimator::PlaneMatches out;
+        out.reserve(targets.size());
+
+        tbb::parallel_for(tbb::blocked_range<It>(points_in_world.cbegin(), points_in_world.cend()),
+        [&](const tbb::blocked_range<It>& r) {
+            std::vector<Estimator::PlaneMatch> local;
+            local.reserve((size_t)std::distance(r.begin(), r.end()));
+
+            for (auto it = r.begin(); it != r.end(); ++it) {
+                const size_t idx = static_cast<size_t>(it - points_in_world.cbegin());
+                if (!valid[idx]) continue;
+                const Eigen::Vector3d& p = *it;  // world frame, for the map query only
+
+                auto neighbors = local_map_->GetKClosestNeighbors(p, K);
+                if (neighbors.size() < K) continue;
+
+                const double farthest_dist = neighbors.back().second;
+                if (farthest_dist * farthest_dist > neighbor_sqdist_thresh) continue;
+
+                Eigen::MatrixXd A(K, 3);
+                Eigen::VectorXd b = -Eigen::VectorXd::Ones(K);
+                for (size_t j = 0; j < K; ++j) {
+                    const auto& pj = neighbors[j].first;
+                    A(j, 0) = pj.x(); A(j, 1) = pj.y(); A(j, 2) = pj.z();
+                }
+
+                Eigen::Vector3d n_raw = A.colPivHouseholderQr().solve(b);
+                const double n_raw_norm = n_raw.norm();
+                if (!std::isfinite(n_raw_norm) || n_raw_norm <= 1e-9) continue;
+
+                double d = 1.0 / n_raw_norm;
+                Eigen::Vector3d n = n_raw / n_raw_norm;
+
+                bool plane_valid = true;
+                for (size_t j = 0; j < K; ++j) {
+                    const auto& pj = neighbors[j].first;
+                    const double rj = std::abs(n.dot(pj) + d);
+                    if (!(std::isfinite(rj)) || rj > plane_point_res_thresh) { plane_valid = false; break; }
+                }
+                if (!plane_valid) continue;
+
+                const double ori_pt_dist = p.norm();
+                const double pd = n.dot(p) + d;
+                double s = 1.0 - 0.9 * std::abs(pd) / std::sqrt(ori_pt_dist);
+
+                if (s > 0.9) {
+                    Eigen::Vector3d centroid = Eigen::Vector3d::Zero();
+                    for (size_t j = 0; j < K; ++j) { centroid += neighbors[j].first; }
+                    centroid /= static_cast<double>(K);
+
+                    Estimator::PlaneMatch pm;
+                    pm.p = points_in_body[idx];  // BODY frame -- AddLiDARPointToPlaneFactor requires this
+                    pm.n = n;
+                    pm.timestamp = targets[idx]->GetTimestamp();
+                    pm.q = centroid;
+                    pm.weight = 1 / std::abs(pd);
+                    local.emplace_back(std::move(pm));
+                }
+            }
+
+            if (!local.empty()) {
+                auto dst = out.grow_by(local.size());
+                std::copy(local.begin(), local.end(), dst);
+            }
+        });
+
+        return out;
+    }
+
     void StateManager::TransformLidarPointsToIMUFrame(const StateManager::PointsTsPair &frame_pair, std::vector<Eigen::Vector3d> &points_in_body) {
         // const auto &so3Spline = splines->GetSo3Spline(Configor::Preference::SO3Spline);
         // const auto &posSpline = splines->GetRdSpline(Configor::Preference::PoseSpline);
@@ -960,33 +1066,7 @@ namespace trail {
         Sophus::SE3d T_icp = Sophus::SE3d();
         for (int j = 0; j < 100; ++j) {
             const auto &[JTJ, JTr] = BuildLinearSystem(source, kernel, 1.0);
-
-            Eigen::Vector6d dx;
-            // research (Phase 5, Part D.1/H): HARD/SOFT degenerate-direction-aware solves,
-            // replacing the standard pseudo-inverse with an attenuated one along directions
-            // JTJ is degenerate in. Off by default -- upstream's plain .ldlt().solve()
-            // unchanged unless explicitly enabled. See include/research/degeneracy_aware_icp.h.
-            if (icpCfg.EnableSoft) {
-                // Match BuildLinearSystem's own robust-kernel weight exactly (NOT
-                // correspondences[i].weight, which is an unrelated plane-fit confidence
-                // score BuildLinearSystem itself never uses) so that v_i = w*[n; p x n]
-                // is self-consistent with JTJ = sum_i v_i v_i^T.
-                const auto correspondences = KNNDataAssociation(source, 5);
-                const double kernelSq = kernel * kernel;
-                std::vector<research::SoftCorrespondence> softCorr;
-                softCorr.reserve(correspondences.size());
-                for (const auto &c : correspondences) {
-                    const double rPlanar = (c.p - c.q).dot(c.n);
-                    const double w = kernelSq / ((kernel + rPlanar * rPlanar) * (kernel + rPlanar * rPlanar));
-                    softCorr.push_back({c.p, c.n, w});
-                }
-                dx = research::SoftSolve(JTJ, JTr, softCorr, icpCfg.SigmaP, icpCfg.SigmaN,
-                                          icpCfg.SoftTargetSnr).dx;
-            } else if (icpCfg.EnableHard) {
-                dx = research::HardSolve(JTJ, JTr, ablationCfg.KappaThresh).dx;
-            } else {
-                dx = JTJ.ldlt().solve(-JTr);
-            }
+            const Eigen::Vector6d dx = JTJ.ldlt().solve(-JTr);
             const Sophus::SE3d estimation = Sophus::SE3d::exp(dx);
             TransformPoints(estimation, source);
             // Update iterations
@@ -1401,7 +1481,19 @@ namespace trail {
             }
         }
 
-        if(xVec.norm() < 0.01){
+        // research (Part D.1/H): upstream's fallback-to-unfiltered-data condition is gated
+        // on the crude pre-solve xVec (no IMU/prior information), not on whether the
+        // LIN_VEL-based classification just above (which IS informed by IMU propagation)
+        // actually found anything usable -- see AblationConfig::FixRadarFilterFallback's
+        // header comment (research_config.h) for the full investigation. Default (false)
+        // reproduces upstream exactly.
+        if (ablationCfg.FixRadarFilterFallback) {
+            if (inlier_count == 0) {
+                inlier_radarData.clear();
+                inlier_radarData = radarData;
+                spdlog::warn("radar point cloud filtering found zero inliers, using unfiltered data.");
+            }
+        } else if(xVec.norm() < 0.01){
             inlier_radarData.clear();
             inlier_radarData = radarData;
             spdlog::warn("radar point cloud filtering skipped, inlier count < outlier count or unreasonable radar estimated velocity.");
@@ -1486,6 +1578,21 @@ namespace trail {
 
         spdlog::info("RMS time elapsed: {} (s)", sw_rms);
 
+        // research (Phase 5, Part D.1/H): world-frame degenerate subspace for HARD/SOFT
+        // LiDAR weighting (research/degeneracy_aware_lidar_weight.h), U_d^W = R(t) . R_LtoB
+        // . U_d per Part E.1 -- same rotate-to-world-frame pattern already used for
+        // covariance logging below, computed here instead (before the solve, matching E.1's
+        // "R(t_mid) taken from the initial estimate, stays fixed during the solve").
+        Eigen::MatrixXd U_d_world(degenerate_dim, 3);
+        if (degenerate_dim > 0) {
+            const auto &so3SplineForLidarWeight = splines->GetSo3Spline(Configor::Preference::SO3Spline);
+            const Sophus::SO3d SO3_BtoW_forLidarWeight = so3SplineForLidarWeight.Evaluate(eTime);
+            const Eigen::Matrix3d R_LtoW = SO3_BtoW_forLidarWeight.matrix()
+                                            * configor->dataStream.CalibParam.SO3_LtoB.matrix();
+            for (int i = 0; i < degenerate_dim; ++i) {
+                U_d_world.row(i) = (R_LtoW * degenerate_basis.row(i).transpose().cast<double>()).transpose();
+            }
+        }
 
         //-----------------------------------------
         // Adaptive Weight Calculation per Radar measurement
@@ -1502,6 +1609,16 @@ namespace trail {
 
 
         //Build Radar Sensitivity Weight
+        // research (Part D.1/H), hoisted to function scope: V5 (docs/DECISIONS.md
+        // 2026-10-16) showed removing RadarFactor_prox entirely is a real win on
+        // BikeTunnel1, but it applies uniformly everywhere else too, including windows
+        // where prox's own stated purpose (stabilize ICP when nothing else constrains the
+        // degenerate direction, see its "4. Doppler Tikhonov ICP" comment below) doesn't
+        // apply because radar ALREADY observably covers that direction -- isRadarSubspaceObservable
+        // already answers exactly this question for the alpha-reweight gate just below, but
+        // prox's own gate (further down, ablationCfg.EnableRadarProx) never consulted it.
+        // Hoisted here so PROXFIX can read it there too.
+        bool degenerate_observable = false;
         if (kappa > kappa_thresh && degenerate_dim > 0 && inlier_radarData.size() > 0) {
 
             const Eigen::Matrix3d R_LtoR = SO3_RtoB.matrix().transpose() * SO3_LtoB.matrix();
@@ -1513,7 +1630,7 @@ namespace trail {
             buildRadarSensitivityMatrix(degenerate_basis_radar, inlier_radarData, Z);
 
             // Radar Degeneracy Subspace Observability Check
-            bool degenerate_observable = isRadarSubspaceObservable(Z);
+            degenerate_observable = isRadarSubspaceObservable(Z);
             if(degenerate_observable){
                 if (ablationCfg.EnableAlphaReweight) {
                     reweightingRadarMeasurement(radar_weight, Z, eta);
@@ -1620,7 +1737,10 @@ namespace trail {
             // 1 . transform point cloud to the body frame using current pose spline & Extract new correspondences
             spdlog::stopwatch sw_iter;
             init_estimator = Estimator::Create(configor, splines, gravity, ba, bg);
-            const auto correspondences = KNNDataAssociation(rms_pair, 5); //source : LiDAR frame, correspondences : IMU gravity align frame
+            // research (Part D.1/H): PlaneResThreshScale widens the plane-fit acceptance
+            // threshold (default 0.1m, see AblationConfig::PlaneResThreshScale's header
+            // comment) -- 1.0 reproduces upstream's call exactly (same default argument).
+            const auto correspondences = KNNDataAssociation(rms_pair, 5, 1.0, 0.1 * ablationCfg.PlaneResThreshScale); //source : LiDAR frame, correspondences : IMU gravity align frame
             ns_ctraj::MarginalizationFactor::AddToProblem(init_estimator.get(), margInfo, 1.0);
             for (auto iter1 = imuData.cbegin(); iter1 != imuData.cend(); ++iter1){
                 init_estimator->AddGyroMeasurementWithConstBias(*iter1, option, configor->prior.GyroWeight);
@@ -1645,7 +1765,13 @@ namespace trail {
             // Keep the optimized velocity close to its initial estimate along
             // directions that are weakly constrained by LiDAR.
             const double mu = 1000;
-            if (ablationCfg.EnableRadarProx && degenerate_dim > 0 && inlier_radarData.size() > 0) {
+            // research (Part D.1/H): FixRadarProxObservabilityGate additionally requires
+            // the degenerate direction to NOT already be radar-observable -- see
+            // AblationConfig::FixRadarProxObservabilityGate's header comment
+            // (research_config.h) for the full reasoning. Default (false): identical to
+            // upstream.
+            const bool proxGateOk = !ablationCfg.FixRadarProxObservabilityGate || !degenerate_observable;
+            if (ablationCfg.EnableRadarProx && degenerate_dim > 0 && inlier_radarData.size() > 0 && proxGateOk) {
                 for (const auto &tar: inlier_radarData) {
                     auto time = tar->GetTimestamp();
 
@@ -1680,13 +1806,22 @@ namespace trail {
         }
 
 
+        // research (Phase 5, Part D.1/H/E.3): NUIS's per-window nuisance shift, declared
+        // outside the ICP_MAX_ITER loop so its memory survives past the loop for the
+        // post-loop marginalization step below (which must add its address to margParBlocks
+        // so it is dropped, not carried to the next window) -- reset to zero at the start of
+        // each outer iteration inside the loop, since re_estimator itself is recreated fresh
+        // each iteration too.
+        std::vector<double> nuisDelta;
 
         for(size_t iter =0; iter < ICP_MAX_ITER; ++iter){
 
             // 1 . transform point cloud to the body frame using current pose spline & Extract new correspondences
             spdlog::stopwatch sw_iter;
             re_estimator = Estimator::Create(configor, splines, gravity, ba, bg);
-            const auto correspondences = KNNDataAssociation(rms_pair, 5); //source : LiDAR frame, correspondences : IMU gravity align frame
+            // research (Part D.1/H): see the matching comment at the init-stage call
+            // above; same PlaneResThreshScale applied to the main window's correspondences.
+            const auto correspondences = KNNDataAssociation(rms_pair, 5, 1.0, 0.1 * ablationCfg.PlaneResThreshScale); //source : LiDAR frame, correspondences : IMU gravity align frame
             ns_ctraj::MarginalizationFactor::AddToProblem(re_estimator.get(), margInfo, 1.0);
 
             for (auto iter1 = imuData.cbegin(); iter1 != imuData.cend(); ++iter1){
@@ -1711,12 +1846,66 @@ namespace trail {
                 i++;
             }
 
+            // research (Phase 5, Part D.1/H/E.3): reset NUIS's shift to zero each outer
+            // iteration (re_estimator is recreated fresh each iter too) -- the prior pulls it
+            // back toward 0 (the undeflected factor) each solve.
+            nuisDelta.clear();
+            const bool useNuis = nuisCfg.Enable && degenerate_dim > 0;
+            if (useNuis) {
+                nuisDelta.assign(degenerate_dim, 0.0);
+                // OURS (Part E.3): use the PREVIOUS window's profile-likelihood sigma_amb
+                // estimate (research/ambiguity_profiler.h) instead of the constant
+                // nuisCfg.SigmaAmb, falling back to that constant for the first degenerate
+                // window or if the degenerate dimension changed since the last estimate.
+                Eigen::VectorXd sigmaAmb;
+                if (nuisCfg.UseProfileLikelihood && lastSigmaAmb_.size() == degenerate_dim) {
+                    sigmaAmb = lastSigmaAmb_;
+                } else {
+                    sigmaAmb = Eigen::VectorXd::Constant(degenerate_dim, nuisCfg.SigmaAmb);
+                }
+                re_estimator->AddNuisancePriori(nuisDelta.data(), sigmaAmb);
+            }
+
             std::vector<ceres::ResidualBlockId> lidarBlockIds;
             lidarBlockIds.reserve(correspondences.size());
             for(const auto &match: correspondences){
-                auto lid = re_estimator->AddLiDARPointToPlaneFactor(match, configor->prior.LiDARWeight, option); // query point need to be body frame
+                // research (Phase 5, Part D.1/H): HARD/SOFT down-weight this residual in
+                // proportion to how much its world-frame normal aligns with the degenerate
+                // subspace U_d_world (literally "projecting LiDAR information out of U_d").
+                // NUIS instead keeps the full weight but lets a shared per-window shift delta
+                // absorb the degenerate-direction uncertainty (Part E.3) -- it does not
+                // discard or down-weight any residual. All three default to upstream
+                // behaviour: unchanged unless explicitly enabled and the window is degenerate
+                // (U_d_world empty otherwise). See research/degeneracy_aware_lidar_weight.h
+                // and include/factor/lidar_point_to_plane_nuisance_factor.hpp.
+                ceres::ResidualBlockId lid;
+                if (useNuis) {
+                    lid = re_estimator->AddLiDARPointToPlaneNuisanceFactor(
+                        match, configor->prior.LiDARWeight, option, U_d_world.transpose(), nuisDelta.data());
+                } else {
+                    double lidarWeight = configor->prior.LiDARWeight;
+                    if (icpCfg.EnableHard) {
+                        lidarWeight *= research::HardProjectionWeight(match.n, U_d_world);
+                    } else if (icpCfg.EnableSoft) {
+                        lidarWeight *= research::SoftProjectionWeight(match.n, U_d_world,
+                                                                        kappa, ablationCfg.KappaThresh);
+                    }
+                    lid = re_estimator->AddLiDARPointToPlaneFactor(match, lidarWeight, option); // query point need to be body frame
+                }
                 if (calibCfg.EnableNoiseCalibration && lid != nullptr) {
                     lidarBlockIds.push_back(lid);
+                }
+            }
+
+            // research (Part D.1/H): radar-point-to-plane map constraint -- see
+            // RadarMapConfig's header comment (research_config.h) for the full motivation
+            // (Airfield1's ~2x gap investigation). Reuses the SAME local map and the SAME
+            // AddLiDARPointToPlaneFactor call as LiDAR points; only the point SOURCE and
+            // weight differ. Off by default.
+            if (radarMapCfg.Enable) {
+                const auto radarMatches = RadarPointMapAssociation(inlier_radarData, 5);
+                for (const auto &match: radarMatches) {
+                    re_estimator->AddLiDARPointToPlaneFactor(match, radarMapCfg.Weight, option);
                 }
             }
 
@@ -1788,6 +1977,53 @@ namespace trail {
                         eTime + logEpoch, v_at_eTime, cov_ok, Sigma_v, has_weak_axis, weak_axis_world);
                 }
 
+                // OURS (Part E.3): after the final solve, for each weak axis, shift this
+                // window's LiDAR points by s*u_i, re-associate against the (unperturbed)
+                // local map, and evaluate the resulting LiDAR-only chi-square cost -- the
+                // profile-likelihood sigma_amb this produces becomes the NEXT window's
+                // nuisance-shift prior scale (see the loop-top AddNuisancePriori call
+                // above). delta itself is still not carried forward, only this scalar is,
+                // per Part E.3's pseudocode "used next window". Off by default (upstream/
+                // NUIS-c unaffected unless TRAIL_RESEARCH_OURS / the PL env vars are set).
+                if (useNuis && nuisCfg.UseProfileLikelihood && degenerate_dim > 0) {
+                    spdlog::stopwatch sw_profile;
+                    std::vector<Eigen::Vector3d> points_in_world_ours;
+                    TransformLidarPointsToWorldFrame(frame_pair, points_in_world_ours);
+                    const double sigmaLCur = noiseCalibrator_ ? noiseCalibrator_->SigmaL()
+                                                               : 1.0 / configor->prior.LiDARWeight;
+                    Eigen::VectorXd newSigmaAmb(degenerate_dim);
+                    bool anyUnbounded = false;
+                    for (int axis = 0; axis < degenerate_dim; ++axis) {
+                        // U_d_world is (degenerate_dim x 3): row(axis) is the axis's 3D
+                        // world-frame direction (same convention as the nuisance factor's
+                        // U_d_world.transpose() call above, which needs 3 x degenerate_dim).
+                        const Eigen::Vector3d u = U_d_world.row(axis).transpose();
+                        auto costAt = [&](double s) -> double {
+                            std::vector<Eigen::Vector3d> shifted = points_in_world_ours;
+                            for (auto &p: shifted) { p += s * u; }
+                            const auto shiftedMatches = KNNDataAssociation(shifted, 5);
+                            double c = 0.0;
+                            for (const auto &m: shiftedMatches) {
+                                const double r = m.n.dot(m.p - m.q);
+                                c += (r * r) / (sigmaLCur * sigmaLCur);
+                            }
+                            return c;
+                        };
+                        const auto plResult = research::ProfileLikelihoodSigmaAmb(
+                            costAt, nuisCfg.ProfileLikelihoodStep, nuisCfg.ProfileLikelihoodSigmaMin,
+                            nuisCfg.ProfileLikelihoodSigmaMax);
+                        newSigmaAmb(axis) = plResult.sigmaAmb;
+                        anyUnbounded = anyUnbounded || plResult.unbounded;
+                        if (profileLikelihoodLog_) {
+                            profileLikelihoodLog_ << eTime << "," << axis << "," << plResult.sigmaAmb << ","
+                                                   << (plResult.unbounded ? 1 : 0) << "\n";
+                        }
+                    }
+                    lastSigmaAmb_ = newSigmaAmb;
+                    spdlog::info("OURS profile-likelihood sigma_amb elapsed: {} (s), dim={}, unbounded={}",
+                                 sw_profile, degenerate_dim, anyUnbounded);
+                }
+
                 re_estimator->RemoveResidualBlock(baPrioriId);
                 re_estimator->RemoveResidualBlock(bgPrioriId);
                 // remove linear extrapolation factor as they are not come from real-sensor measurements
@@ -1855,6 +2091,22 @@ namespace trail {
         int poseKnotSize = static_cast<int>(posSpline.GetKnots().size());
 
         std::set<double *> margParBlocks{gravity->data()};
+        // research (Phase 5, Part D.1/H/E.3): NUIS's per-window nuisance shift delta is
+        // Schur-complement marginalized here via the same generic ns_ctraj::MarginalizationInfo
+        // machinery already used for gravity below -- its coupling with the spline/bias state
+        // is folded into their prior, delta itself is not carried forward as a state (Part
+        // E.3). A same-mechanism ceres::Problem::RemoveParameterBlock alternative (dropping
+        // delta with no Schur coupling at all) was tried and reverted 2026-10-15: a
+        // CAL=1,ROB=1-matched 3-rep Park1 comparison showed it was not better (mean ATE
+        // ~16.9m vs this version's ~13.4m, slightly worse) and a real, isolated follow-up
+        // (results/CALROBP) showed CAL+ROB alone, with NO delta mechanism at all, already
+        // produces ATE ~13.8m on the same base -- i.e. neither marginalization treatment of
+        // delta is the dominant driver of NUIS's gap. See docs/DECISIONS.md and
+        // docs/OPEN_QUESTIONS.md (2026-10-15 entries) for the full account; the real
+        // open question is CAL+ROB's own behaviour, not this marginalization choice.
+        if (!nuisDelta.empty()) {
+            margParBlocks.insert(nuisDelta.data());
+        }
         lastKeepSo3KnotAdd.clear(), lastKeepPosKnotAdd.clear();
 
         for (int i = std::max(0, so3KnotOldSize - 2 * Configor::Prior::SplineOrder + 1); i < so3KnotSize; ++i) {

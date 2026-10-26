@@ -16,6 +16,7 @@
 #define TRAIL_STATE_MANAGER_H
 
 #include <utility>
+#include <fstream>
 #include "core/data_manager.h"
 #include "core/estimator.h"
 #include "voxelmap/VoxelHashMap.hpp"
@@ -25,7 +26,8 @@
 #include "core/bias_filter.h"
 #include "research/research_config.h"
 #include "research/noise_calibrator.h"
-#include "research/degeneracy_aware_icp.h"
+#include "research/degeneracy_aware_lidar_weight.h"
+#include "research/ambiguity_profiler.h"
 #include <memory>
 #include <tuple>
 
@@ -121,9 +123,19 @@ namespace trail {
         research::AblationConfig ablationCfg;
         research::CalibrationConfig calibCfg;
         research::IcpDegeneracyConfig icpCfg;
+        research::NuisanceConfig nuisCfg;
+        research::RadarMapConfig radarMapCfg;
         bool covLogEnabled_ = false;
         bool covUseDenseSvd_ = false;
         std::unique_ptr<research::NoiseCalibrator> noiseCalibrator_;
+        // Part E.3 "OURS": previous window's profile-likelihood sigma_amb estimate, one per
+        // weak axis -- carried forward and used as THIS window's nuisance-shift prior scale
+        // (delta itself is still dropped each window; only this scalar persists). Empty
+        // until the first degenerate OURS window computes one; falls back to
+        // nuisCfg.SigmaAmb whenever empty or sized differently from the current
+        // degenerate_dim (dimension changed between windows).
+        Eigen::VectorXd lastSigmaAmb_;
+        std::ofstream profileLikelihoodLog_;
 
     public:
         // mutexes employed in multi-thread framework
@@ -172,7 +184,20 @@ namespace trail {
 
         Estimator::PlaneMatches KNNDataAssociation(const std::vector<Eigen::Vector3d> &points,
                              std::size_t K,
-                             double neighbor_sqdist_thresh ,   
+                             double neighbor_sqdist_thresh ,
+                             double plane_point_res_thresh);
+
+        // research (Part D.1/H): radar-point-to-plane map constraint, added 2026-10-16
+        // investigating Airfield1's ~2x gap vs the paper. Upstream only ever uses radar
+        // for Doppler velocity residuals -- never the 3D target positions themselves as a
+        // position/mapping constraint, unlike e.g. DR-LRIO. Mirrors KNNDataAssociation's
+        // plane-fit logic exactly (same local_map_, same K-NN + plane-fit + quality gate),
+        // but queries with radar target positions (radar frame -> body -> world) instead of
+        // LiDAR points, returning PlaneMatch::p in BODY frame (as AddLiDARPointToPlaneFactor
+        // requires) alongside the matched plane. Off by default (RadarMapConfig::Enable).
+        Estimator::PlaneMatches RadarPointMapAssociation(const std::list<RadarTarget::Ptr> &radarTargets,
+                             std::size_t K,
+                             double neighbor_sqdist_thresh,
                              double plane_point_res_thresh);
 
 

@@ -23,6 +23,76 @@ namespace trail::research {
         double KappaThresh = 5.0;          // weak-axis / reweight-trigger condition number
         double Eta = 2.2;                  // softmax temperature for alpha reweight
 
+        // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
+        // (0.354m ours vs 0.183m paper, V4/V5 alike): state_manager.cpp's radar inlier
+        // filter (~line 1385) computes a per-target inlier/outlier split using LIN_VEL (a
+        // velocity estimate from the IMU-propagated spline AFTER the initial solve, used at
+        // lines 1372-1383) -- a materially better estimate than the crude pre-solve
+        // closed-form Doppler-only LSQ `xVec` (lines 1332-1344, no IMU/prior information at
+        // all). But the decision to DISCARD that classification and fall back to using
+        // every unfiltered radar target (`inlier_radarData = radarData`) is gated only on
+        // `xVec.norm() < 0.01` -- not on whether the LIN_VEL-based classification itself
+        // found anything usable. The log message text ("inlier count < outlier count or
+        // unreasonable radar estimated velocity") describes a second condition that is
+        // never actually checked in code; `inlier_count`/`outlier_count` are computed
+        // (lines 1352-1383) but never read again. Net effect: whenever the crude raw
+        // Doppler-only estimate happens to look small -- which measured directly, happens
+        // on Airfield1 at roughly double the rate of Park1 (2134 vs 1106 occurrences per
+        // run, tracking that sequence's higher fraction of slow/turning motion, not a
+        // radar-geometry defect -- Airfield1's radar scans are actually BETTER conditioned,
+        // median cond(BtB) 32.8 vs Park1's 96.9, more points/scan too) -- a perfectly good,
+        // better-informed classification gets thrown away and replaced with raw, unfiltered
+        // Doppler returns feeding directly into the main radar factors AND the alpha/gamma
+        // adaptive reweighting (both operate on `inlier_radarData`, state_manager.cpp:1491-
+        // 1707), exactly in the low-SNR near-zero-velocity regime where that matters most.
+        // This flag makes the fallback instead trigger only when the LIN_VEL-based
+        // classification itself found zero usable inliers (a genuine full rejection, the
+        // one case where falling back to unfiltered data is actually the only option) --
+        // not merely because the earlier, strictly-worse raw estimate looked small. Off by
+        // default (exact upstream behaviour unchanged).
+        bool FixRadarFilterFallback = false;
+
+        // Found 2026-10-16, refining V5's full removal of RadarFactor_prox (a real win on
+        // BikeTunnel1, docs/DECISIONS.md: 1.688m vs V4's 2.067m -- but it changes nothing
+        // on Park1/Airfield1, where prox either doesn't engage or its effect there isn't
+        // the dominant factor). prox's own purpose (its inline comment: "help ICP to
+        // converge when there is large initial misalignment" along directions LiDAR can't
+        // constrain) only makes sense when radar ALSO can't constrain that direction --
+        // state_manager.cpp already computes exactly that check for the alpha-reweight gate
+        // (isRadarSubspaceObservable), but prox's own gate never consulted it, applying
+        // uniformly whenever degenerate_dim>0 regardless of whether radar already has that
+        // direction covered. When radar DOES cover it, prox pulls the solve toward a
+        // separate, possibly-stale prior-velocity target that actively fights the
+        // radar-informed answer instead of substituting for missing information. This flag
+        // gates prox on `degenerate_dim > 0 && !degenerate_observable` (radar-uncovered
+        // degeneracy only) instead of `degenerate_dim > 0` alone -- prox keeps doing its
+        // stated job exactly where it's needed, and stops fighting good radar information
+        // everywhere else. Off by default (exact upstream/V4 behaviour unchanged).
+        bool FixRadarProxObservabilityGate = false;
+
+        // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper, after the
+        // reweighting/calibration/filter/loop-closure angles were all ruled out:
+        // KNNDataAssociation's (state_manager.cpp:465-770) plane-fit acceptance threshold
+        // (`plane_point_res_thresh`, default 0.1m: a candidate point is accepted only if
+        // ALL 5 of its nearest map neighbours lie within 0.1m of the locally fitted plane)
+        // is hardcoded at every call site in IncrementalOptimization, not config-driven,
+        // not adaptive to local point density. Measured directly (not assumed): Airfield1's
+        // raw LiDAR scans have both fewer points (median 10407/scan vs Park1's 12095, a
+        // rosbag2 topic read, 100 scans each) AND far sparser local spacing (mean
+        // nearest-neighbour distance 0.084m vs Park1's 0.052m, ~60% sparser -- 2500-sample
+        // brute-force NN check on both sequences' raw scans). With neighbours spread this
+        // much wider on real (non-perfectly-flat) ground, the same fixed 0.1m residual
+        // threshold rejects a higher fraction of otherwise-valid plane candidates on
+        // Airfield1 purely because of point sparsity, not genuine surface non-planarity --
+        // reducing the number and quality of LiDAR correspondences feeding both the ICP and
+        // the main window solve. This flag scales `plane_point_res_thresh` (already a
+        // parameter of KNNDataAssociation, just always called with its 0.1m default) by
+        // `PlaneResThreshScale`, applied at both IncrementalOptimization call sites
+        // (state_manager.cpp:1641, 1720). Default 1.0 = exact upstream behaviour (0.1m).
+        // The test value (~1.6) is DERIVED from the measured sparsity ratio above
+        // (0.084/0.052), not a guessed constant.
+        double PlaneResThreshScale = 1.0;
+
         static AblationConfig FromEnvironment();
     };
 
@@ -73,34 +143,109 @@ namespace trail::research {
         static CalibrationConfig FromEnvironment();
     };
 
-    // Phase 5 (Part H / D.1) HARD and SOFT degenerate-direction-aware ICP solves, applied to
-    // AlignPointToPlane's GenZ-ICP loop (src/core/state_manager.cpp). See
-    // include/research/degeneracy_aware_icp.h for the equations and the HARD-baseline
-    // substitution (Zhang et al. 2016, not DR-LRIO -- DR-LRIO's paper contains no explicit
-    // per-window degenerate-direction projection to re-implement). Both default to upstream
-    // behaviour: AlignPointToPlane's plain `JTJ.ldlt().solve(-JTr)` is unchanged.
+    // Phase 5 (Part H / D.1) HARD and SOFT degenerate-direction-aware LiDAR weighting,
+    // applied per-residual in the main window's LiDAR point-to-plane factors
+    // (src/core/state_manager.cpp's IncrementalOptimization). See
+    // include/research/degeneracy_aware_lidar_weight.h for the mechanism and the two
+    // substitutions this already went through: HARD's guideline label is DR-LRIO, but
+    // DR-LRIO's paper contains no explicit degenerate-direction projection to
+    // re-implement, substituted for Zhang, Kaess & Singh 2016's hard thresholding; and an
+    // earlier implementation placed both at AlignPointToPlane's GenZ-ICP loop, which turned
+    // out to run only ~9 times per sequence (a brief bootstrap, not continuously) --
+    // rebuilt at this location instead. Both default to upstream behaviour: every LiDAR
+    // residual's weight is unchanged unless explicitly enabled and the window is degenerate.
     struct IcpDegeneracyConfig {
-        bool EnableHard = false;   // Zhang, Kaess, Singh 2016: hard truncated-eigenvalue pseudo-inverse
-        bool EnableSoft = false;   // Hatleskog & Alexis 2024 (arXiv:2410.10784): soft probabilistic version
-        // HARD reuses AblationConfig::KappaThresh (the same ratio-based condition-number
-        // criterion used throughout this project, Part E.1) rather than Zhang et al.'s own
-        // absolute lambda_min, which requires per-platform experimental tuning this project
-        // has no principled way to reproduce.
-        //
-        // SOFT's noise model (sigmaP, sigmaN) per Hatleskog & Alexis Eq. 7-8:
-        // sigmaP = 0.02 m: Livox Mid-360 spec sheet range precision, <=2cm @ 10m (1-sigma,
-        // livoxtech.com/mid-360/specs) [FACT].
-        // sigmaN = 0.03 rad (~1.7deg): NOT a direct datasheet value -- the paper derives
-        // per-normal covariance from local neighbourhood point density (their Eq. 29-35,
-        // Sec III-C), which this project has not implemented (would need TRaIL's own
-        // plane-fitting neighbourhood exposed). This is a conservative placeholder using
-        // their simpler generic model (Eq. 8) instead of the refined one. [HYP] -- needs
-        // revisiting if SOFT's results end up decision-critical.
-        double SigmaP = 0.02;
-        double SigmaN = 0.03;
-        double SoftTargetSnr = 10.0;  // s in Eq. 20; the paper's own default (10% relative error target)
+        bool EnableHard = false;   // Zhang, Kaess, Singh 2016-style hard projection (adapted)
+        bool EnableSoft = false;   // Hatleskog & Alexis 2024-style smooth attenuation (adapted)
+        // Both reuse AblationConfig::KappaThresh (the same ratio-based condition-number
+        // criterion used throughout this project, Part E.1) for degeneracy classification,
+        // rather than Zhang et al.'s own absolute lambda_min or a separately-tuned value --
+        // see docs/DECISIONS.md for the calibration status of this choice.
 
         static IcpDegeneracyConfig FromEnvironment();
+    };
+
+    // Phase 5 (Part H / D.1 / E.3) NUIS-c: nuisance-shift LiDAR model with a constant
+    // sigma_amb (one scale per weak axis, same value every window -- the profile-likelihood
+    // estimate that makes this "OURS" instead is Phase 5's later, more sophisticated step,
+    // deferred). Adds a per-window shift parameter delta in R^d along the degenerate
+    // subspace U_d^W rather than discarding or down-weighting LiDAR information (contrast
+    // with HARD/SOFT above, which reduce the residual weight directly). Off by default --
+    // upstream LiDAR factors unchanged unless enabled and the window is degenerate.
+    struct NuisanceConfig {
+        bool Enable = false;
+        // sigma_amb -> 0 recovers the standard (undeflected) factor; sigma_amb -> infinity
+        // recovers HARD's full projection (Part E.3). No principled per-platform value is
+        // derivable without the profile-likelihood procedure (OURS). Two placeholders tried
+        // and REJECTED by real multi-rep data before this one: 0.1m caused ATE into the tens
+        // of thousands of metres (single-rep check); 0.01m (reasoned as "a few x sigma_L",
+        // NEVER actually tested at that exact value before being set as the default -- a
+        // real process mistake, caught only because it was tested afterward) caused ATE in
+        // the THOUSANDS of metres across all 3 Park1 reps. 0.0001m is stable end-to-end
+        // (full-run trajectory length 184.8m vs Park1's real ~180m), but real multi-rep ATE
+        // at this value is still far from the actual baseline regardless of how delta is
+        // handled at marginalization time (Schur-complement vs ceres::RemoveParameterBlock
+        // both tested, both ~13-17m on Park1, statistically indistinguishable -- see
+        // state_manager.cpp's marginalization step). A 2026-10-15 isolation run (CALROBP:
+        // CAL+ROB on the V0P base, NO delta mechanism at all) showed ATE ~13.8m with zero
+        // NUIS code involved, meaning CAL+ROB's own behaviour -- not delta or its
+        // marginalization treatment -- accounts for essentially the whole gap. The real
+        // baseline for comparison is the TRaIL-Odom paper's own Table III full-method
+        // number (docs/2609.03561v1.pdf p.7): Park1 ATE 1.010m, reproduced by this repo's
+        // unmodified V4 at 0.82m mean (10+3 reps) -- NOT the ~2.5m V0P ablation construct
+        // used in earlier comparisons, which is an internal alpha/gamma-only variant, not
+        // the paper's baseline. UNKNOWN -- needs Ken; see docs/OPEN_QUESTIONS.md.
+        double SigmaAmb = 0.0001;
+
+        // Part E.3 "OURS": instead of the constant SigmaAmb above, estimate sigma_amb per
+        // window per weak axis from a profile likelihood of the LiDAR cost itself (see
+        // research/ambiguity_profiler.h) -- no hand-picked constant, derived from data each
+        // window. Off by default (uses the constant SigmaAmb). When on, SigmaAmb above is
+        // only the fallback used for the very first degenerate window (no previous
+        // estimate yet) or if the degenerate dimension changes between windows.
+        bool UseProfileLikelihood = false;
+        double ProfileLikelihoodStep = 0.05;       // h, Part E.3
+        double ProfileLikelihoodSigmaMin = 0.005;  // sigma_min, Part E.3
+        double ProfileLikelihoodSigmaMax = 1.0;    // sigma_max, Part E.3
+        // Diagnostic CSV (window end-time, axis, sigma_amb, unbounded) -- empty = off.
+        // spdlog is globally set to warn level (main.cpp:27), so spdlog::info has no
+        // visibility into real per-window sigma_amb values; this is the only way to
+        // actually see what the profile likelihood is estimating on real data.
+        std::string ProfileLikelihoodLogPath;
+
+        static NuisanceConfig FromEnvironment();
+    };
+
+    // Phase 5-adjacent (Part D.1/H), added 2026-10-16 investigating Airfield1's ~2x ATE
+    // gap vs the paper, after exhausting every reweighting/calibration/filter/loop-closure
+    // angle on the EXISTING architecture: upstream only ever uses radar for Doppler
+    // velocity residuals (AddRadarMeasurement) -- it never uses a radar target's own 3D
+    // position as a position/mapping constraint the way e.g. DR-LRIO does. On a sequence
+    // where radar carries nearly all the accuracy (paper's own Table I: LiDAR-only ATE
+    // 9.627m vs full-method 0.183m on Airfield1) and LiDAR geometry is severely degenerate
+    // (median kappa 270, dim=2 almost every window), adding radar's spatial information --
+    // not just its Doppler information -- to the map constraint is a genuinely different
+    // mechanism, not a reweighting variant. Implemented by reusing the EXISTING local map
+    // and point-to-plane factor machinery exactly (state_manager.cpp's
+    // RadarPointMapAssociation mirrors KNNDataAssociation's K-NN + plane-fit + quality
+    // gate, AddLiDARPointToPlaneFactor is called unchanged) -- radar targets are just
+    // another point source for the same map, not a new factor type. Off by default (exact
+    // upstream behaviour unchanged).
+    struct RadarMapConfig {
+        bool Enable = false;
+        // No principled per-platform radar 3D position accuracy is available (the TI
+        // mmWave CORAL loader does not carry SNR/confidence into RadarTarget, fact F15,
+        // docs/FACTS.md) -- mmWave radar lateral/angular position accuracy is well known
+        // to be far worse than LiDAR's (several cm to decimeters at typical ranges,
+        // vs LiDAR's few mm), so this MUST be weighted far more loosely than
+        // Configor::Prior::LiDARWeight (500, i.e. sigma_L=2mm). Default below (weight=5,
+        // i.e. sigma~0.2m) is a reasoned, NOT yet tested, starting point -- test before
+        // treating as validated, per this project's own established NUIS sigma_amb
+        // mistake (research_config.h's NuisanceConfig history) of setting a
+        // reasoned-not-tested value as a default.
+        double Weight = 5.0;
+
+        static RadarMapConfig FromEnvironment();
     };
 
     struct ResearchConfig {
@@ -118,6 +263,8 @@ namespace trail::research {
         AblationConfig Ablation;
         CalibrationConfig Calibration;
         IcpDegeneracyConfig IcpDegeneracy;
+        NuisanceConfig Nuisance;
+        RadarMapConfig RadarMap;
 
         // Reads TRAIL_RESEARCH_SCAN_LOG_PATH, TRAIL_RESEARCH_COVARIANCE_LOG_PATH (+
         // TRAIL_RESEARCH_COVARIANCE_DENSE_SVD), the TRAIL_RESEARCH_ABLATION_*, and the
