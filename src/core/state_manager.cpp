@@ -1429,6 +1429,14 @@ namespace trail {
         ns_ctraj::MarginalizationFactor::AddToProblem(estimator.get(), margInfo, 1.0);
 
         TRaILOpt option = TRaILOpt::OPT_SO3 | TRaILOpt::OPT_POS;
+        // research: AblationConfig::EstimateImuBias -- the paper optimizes the IMU biases in
+        // every window; upstream holds them constant (0). Same mask for all three solves.
+        TRaILOpt biasOpt = ablationCfg.EstimateImuBias
+                           ? (TRaILOpt::OPT_BA | TRaILOpt::OPT_BG) : TRaILOpt::OPT_SO3;
+        // research: AblationConfig::EstimateGravity -- let the (fixed-norm) gravity direction
+        // be refined per window; its information already carries forward via marginalization.
+        if (ablationCfg.EstimateGravity) { biasOpt = biasOpt | TRaILOpt::OPT_GRAVITY; }
+        option = option | biasOpt;
         for (auto iter1 = imuData.cbegin(); iter1 != imuData.cend(); ++iter1){
             estimator->AddGyroMeasurementWithConstBias(*iter1, option, configor->prior.GyroWeight);
             estimator->AddAcceMeasurementWithConstBias(*iter1, option, configor->prior.AcceWeight);
@@ -1753,7 +1761,9 @@ namespace trail {
                 static_cast<double>(lambda_min), static_cast<double>(lambda_mid),
                 static_cast<double>(lambda_max), gamma_for_log, inlier_radarData.size(),
                 frame_downsample.size(), sw_reweight.elapsed().count() * 1000.0,
-                radar_subspace_cond, sphericity_paper);
+                radar_subspace_cond, sphericity_paper,
+                {(*ba)(0), (*ba)(1), (*ba)(2), (*bg)(0), (*bg)(1), (*bg)(2),
+                 (*gravity)(0), (*gravity)(1), (*gravity)(2)});
         }
 
         std::vector<int> sample_idx(frame_downsample.size(), 0);
@@ -1771,7 +1781,7 @@ namespace trail {
         //-----------------------------------
         auto re_estimator = Estimator::Create(configor, splines, gravity, ba, bg);
         auto init_estimator = Estimator::Create(configor, splines, gravity, ba, bg);
-        option = TRaILOpt::OPT_SO3 | TRaILOpt::OPT_POS;
+        option = TRaILOpt::OPT_SO3 | TRaILOpt::OPT_POS | biasOpt;
         spdlog::stopwatch sw_da;
 
         //----------------

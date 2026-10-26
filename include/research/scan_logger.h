@@ -4,6 +4,7 @@
 #ifndef TRAIL_SCAN_LOGGER_H
 #define TRAIL_SCAN_LOGGER_H
 
+#include <array>
 #include <fstream>
 #include <mutex>
 #include <string>
@@ -23,7 +24,8 @@ namespace trail::research {
                         double sphericity, double lambdaMin, double lambdaMid,
                         double lambdaMax, double gamma, std::size_t nRadarInliers,
                         std::size_t nLidarPoints, double reweightMs,
-                        double radarSubspaceCond, double sphericityPaper);
+                        double radarSubspaceCond, double sphericityPaper,
+                        const std::array<double, 9> &baBgGravity);
 
     private:
         ScanLogger() = default;

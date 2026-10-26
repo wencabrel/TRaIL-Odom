@@ -65,6 +65,30 @@ namespace trail::research {
         // constant, identical for all sequences. Default 1.0 = exact upstream behaviour.
         double RadarElevShrink = 1.0;
 
+        // Found 2026-10-26, BikeTunnel1 investigation: the return leg runs 3-7% faster than
+        // an accurate radar (0.98-1.00 x GT) for ~90 s while the outbound leg is fine; the
+        // LiDAR is blind along the tunnel axis on both legs. Logging showed ba = bg = 0 in
+        // every window: upstream never optimizes the IMU biases (OPT_BA/OPT_BG absent from
+        // every incremental solve, so AddAcceBiasPriori marks them constant), although the
+        // paper states the optimization variables are "the active B-spline control points
+        // ... together with the IMU biases" (Sec. III-C). An unmodelled body-frame bias plus
+        // the fixed gravity error can cancel on one heading and add on the other. When on,
+        // OPT_BA|OPT_BG are added to all three incremental solves, using upstream's own bias
+        // priors / filters (random walk from the config). Off by default (exact upstream).
+        bool EstimateImuBias = false;
+
+        // Found 2026-10-26, same investigation: with EstimateImuBias the bias still swings
+        // across every turnaround and the overshoot remains. Body pitch minus GT path slope
+        // drifts ~1.8 deg (BikeTunnel1) and flips at Airfield1's turnaround; static start/end
+        // accelerometer at the same spot with reversed heading (BikeTunnel1, 0.44 m apart,
+        // 175.7 deg) gives a body-fixed horizontal offset ~(-0.07, -0.37) m/s^2. At a static
+        // start that offset is indistinguishable from tilt, so it gets folded into the gravity
+        // the paper keeps fixed; it only becomes separable after turning. When on, gravity's
+        // direction (fixed norm, upstream's own manifold) is optimized in every window too.
+        // Departs from the paper ("kept fixed thereafter"). Off by default (exact upstream).
+        bool EstimateGravity = false;
+
+
 
 
         // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
