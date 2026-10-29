@@ -76,6 +76,14 @@ namespace trail::research {
         // validated leave-one-sequence-out (docs/DECISIONS.md 2026-10-29). When true it replaces
         // the fixed RadarElevShrink (which stays the fallback for < 3 targets). false = upstream.
         bool AdaptiveElevShrink = false;
+
+        // 2026-10-29: radar targets that appear BELOW the vehicle are floor-multipath ghosts with
+        // biased Doppler (vs GT, BikeTunnel2 targets with body-frame height < 0 read 9-21% fast; they
+        // are 15-20% of tunnel targets, 0-5% elsewhere). Offline, dropping them takes the BikeTunnel2
+        // radar velocity slope x 1.019 -> 0.998, z 1.165 -> 0.998, Airfield1 unchanged (0% dropped).
+        // When > -1e9: targets whose body-frame height (SO3_RtoB * p + POS_RinB).z is below this are
+        // dropped before the incremental optimization. -1e9 (default) = off = upstream.
+        double RadarMinBodyHeight = -1e9;
         double AdaptiveElevA = 0.663;
         double AdaptiveElevB = 0.0127;
         double AdaptiveElevTauS = 5.0;

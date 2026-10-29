@@ -1357,6 +1357,24 @@ namespace trail {
                          sTime, eTime, eTime - sTime, imuData.size(), radarData.size(), lidarData.size());
         }
 
+        // research: AblationConfig::RadarMinBodyHeight -- drop floor-multipath ghosts (targets that
+        // appear below the vehicle body). Done before the elevation shrink, on the raw geometry.
+        if (ablationCfg.RadarMinBodyHeight > -1e9) {
+            const auto &SO3_RtoB = configor->dataStream.CalibParam.SO3_RtoB;
+            const auto &POS_RinB = configor->dataStream.CalibParam.POS_RinB;
+            const std::size_t before = radarData.size();
+            radarData.remove_if([&](const RadarTarget::Ptr &tar) {
+                return (SO3_RtoB * tar->GetTargetXYZ() + POS_RinB).z() < ablationCfg.RadarMinBodyHeight;
+            });
+            static std::size_t floorGateSeen = 0, floorGateDropped = 0, floorGateCalls = 0;
+            floorGateSeen += before;
+            floorGateDropped += before - radarData.size();
+            if (floorGateCalls++ % 500 == 0) {
+                spdlog::warn("[FLOOR-GATE] t={:.2f} dropped {} of {} targets so far ({:.1f}%)", eTime, floorGateDropped,
+                             floorGateSeen, floorGateSeen ? 100.0 * floorGateDropped / floorGateSeen : 0.0);
+            }
+        }
+
         // research: radar elevation regression calibration (AblationConfig::RadarElevShrink).
         // Model v_r = -(u_x v_x + u_y v_y + lambda u_z v_z); realised by copying each target
         // with z' = lambda z and v_r' = v_r |xyz| / |xyz'| so the factor's -xyz'.v/|xyz'|
