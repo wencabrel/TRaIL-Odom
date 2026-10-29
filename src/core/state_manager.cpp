@@ -1330,13 +1330,31 @@ namespace trail {
     bool StateManager::IncrementalOptimization(const TRaILStatus::StatusPack &status) {
         spdlog::stopwatch sw;
         // set start time as the end time of last optimization
-        const double sTime = status.ValidStateEndTime, eTime = dataMagr->GetEndTimeSafely();
+        const double sTime = status.ValidStateEndTime;
+        double eTime = dataMagr->GetEndTimeSafely();
 
         if (eTime - sTime < 1.0 / configor->preference.IncrementalOptRate) { return false; }
+
+        // research: AblationConfig::MaxWindowS (0 = off = upstream). Bound the window so a
+        // radar gap cannot make it grow without limit; a window that has reached the bound
+        // is processed even if radar is sparse (see the radarFreq check below).
+        bool windowAtCap = false;
+        if (ablationCfg.MaxWindowS > 0.0 && eTime - sTime >= ablationCfg.MaxWindowS) {
+            eTime = sTime + ablationCfg.MaxWindowS;
+            windowAtCap = true;
+        }
 
         auto imuData = dataMagr->ExtractIMUDataPieceSafely(sTime, eTime);
         auto radarData = dataMagr->ExtractRadarDataPieceSafely(sTime, eTime);
         auto lidarData = dataMagr->ExtractLiDARDataPieceSafely(sTime, eTime+0.001);
+
+        // research (diagnostic only, no behaviour change): healthy windows are ~0.1-0.2 s wide
+        // (results/*/scan_log.csv); report any window wider than 1 s, which would mean earlier
+        // steps returned early without advancing ValidStateEndTime.
+        if (eTime - sTime > 1.0) {
+            spdlog::warn("[DIAG-WINDOW] sTime={:.3f} eTime={:.3f} dt={:.3f} imu={} radar={} lidar={}",
+                         sTime, eTime, eTime - sTime, imuData.size(), radarData.size(), lidarData.size());
+        }
 
         // research: radar elevation regression calibration (AblationConfig::RadarElevShrink).
         // Model v_r = -(u_x v_x + u_y v_y + lambda u_z v_z); realised by copying each target
@@ -1371,8 +1389,10 @@ namespace trail {
         const double imuFreq = static_cast<double>(imuData.size()) / dt;
         const double radarFreq = static_cast<double>(radarData.size()) / dt;
 
-        if (imuFreq < 50 || radarFreq < 10) {
+        if (imuFreq < 50 || (radarFreq < 10 && !windowAtCap)) {
             LOCK_TRAIL_STATUS
+            spdlog::warn("[DIAG-WINDOW] early return: imuFreq={:.1f} radarFreq={:.1f} sTime={:.3f} eTime={:.3f}",
+                         imuFreq, radarFreq, sTime, eTime);
             spdlog::info("insufficient imu or radar frequency for incremental optimization, should quit.");
             return false;
         }
@@ -1459,7 +1479,14 @@ namespace trail {
             BMat.block<1, 3>(idx_r, 0) = -tar->GetTargetXYZ().transpose();
             idx_r++;
         }
-        Eigen::Vector3d xVec = (BMat.transpose() * BMat).inverse() * BMat.transpose() * lVec;
+        // research: a window clamped by MaxWindowS (windowAtCap) is processed even when radar is
+        // starved (<3 targets); its 3x3 normal-matrix inverse is singular, so xVec is set to
+        // zero there instead. Only for clamped windows: xVec also gates the unfiltered-radar
+        // fallback and the zero-vel boost below, so every unclamped window stays exact upstream.
+        Eigen::Vector3d xVec = Eigen::Vector3d::Zero();
+        if (!windowAtCap || radarData.size() >= 3) {
+            xVec = (BMat.transpose() * BMat).inverse() * BMat.transpose() * lVec;
+        }
         if(xVec.norm() < 0.01){
             spdlog::warn("unreasonable radar estimated velocity, norm: {:.6f}", xVec.norm());
         }

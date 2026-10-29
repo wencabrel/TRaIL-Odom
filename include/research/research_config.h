@@ -112,6 +112,15 @@ namespace trail::research {
         // Kept only as a documented, default-off flag.
         double SolverTimeCapS = 0.0;
 
+        // 2026-10-28 (BikeTunnel2): IncrementalOptimization returns early WITHOUT advancing
+        // sTime whenever radar targets/s < 10, so during a radar gap the next window keeps
+        // growing (measured: 1.1 s -> 5 s -> 10 s -> 43.6 s, 4360 IMU samples, 436 scans) and
+        // processing it takes longer than the next one takes to fill -- unbounded. When > 0:
+        // eTime is clamped to sTime + MaxWindowS, and the radar-rate early return is skipped
+        // once the window has reached MaxWindowS (wait at most that long for radar, then
+        // proceed with whatever radar exists). 0.0 = exact upstream behaviour.
+        double MaxWindowS = 0.0;
+
 
         // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
         // (0.354m ours vs 0.183m paper, V4/V5 alike): state_manager.cpp's radar inlier
