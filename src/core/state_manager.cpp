@@ -24,6 +24,7 @@
 #include "research/research_config.h"
 #include "research/scan_logger.h"
 #include "research/posterior_tools.h"
+#include <algorithm>
 
 namespace trail {
 
@@ -1360,8 +1361,41 @@ namespace trail {
         // Model v_r = -(u_x v_x + u_y v_y + lambda u_z v_z); realised by copying each target
         // with z' = lambda z and v_r' = v_r |xyz| / |xyz'| so the factor's -xyz'.v/|xyz'|
         // equals that model exactly. The data manager's own targets are untouched.
-        if (ablationCfg.RadarElevShrink != 1.0) {
-            const double lam = ablationCfg.RadarElevShrink;
+        if (ablationCfg.RadarElevShrink != 1.0 || ablationCfg.AdaptiveElevShrink) {
+            double lam = ablationCfg.RadarElevShrink;
+            // research: AblationConfig::AdaptiveElevShrink -- lambda from this window's own target
+            // elevation geometry instead of one fixed constant (see the header comment).
+            if (ablationCfg.AdaptiveElevShrink && radarData.size() >= 3) {
+                Eigen::Matrix3d M = Eigen::Matrix3d::Zero();
+                for (const auto &tar: radarData) {
+                    const Eigen::Vector3d u = tar->GetTargetXYZ().normalized();
+                    M += u * u.transpose();
+                }
+                M /= static_cast<double>(radarData.size());
+                // [M^-1]_zz is heavy-tailed (single scans reach 1e3-5e4), so it is smoothed with a
+                // running MEDIAN over the last AdaptiveElevTauS seconds -- the model was fitted on
+                // medians, a mean would be dragged by near-singular scans.
+                if (std::abs(M.determinant()) > 1e-9) {
+                    adaptiveElevHist.emplace_back(eTime, M.inverse()(2, 2));
+                }
+                while (!adaptiveElevHist.empty() && adaptiveElevHist.front().first < eTime - ablationCfg.AdaptiveElevTauS) {
+                    adaptiveElevHist.pop_front();
+                }
+                if (!adaptiveElevHist.empty()) {
+                    std::vector<double> v;
+                    v.reserve(adaptiveElevHist.size());
+                    for (const auto &e: adaptiveElevHist) { v.push_back(e.second); }
+                    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+                    adaptiveElevMinvZZ = v[v.size() / 2];
+                }
+                if (adaptiveElevMinvZZ >= 0.0) {
+                    lam = std::clamp(ablationCfg.AdaptiveElevA - ablationCfg.AdaptiveElevB * adaptiveElevMinvZZ, 0.3, 1.0);
+                }
+                static int adaptiveElevLogCount = 0;
+                if (adaptiveElevLogCount++ % 200 == 0) {
+                    spdlog::warn("[ADAPT-ELEV] t={:.2f} MinvZZ={:.3f} lambda={:.4f}", eTime, adaptiveElevMinvZZ, lam);
+                }
+            }
             for (auto &tar: radarData) {
                 const Eigen::Vector3d &xyz = tar->GetTargetXYZ();
                 const Eigen::Vector3d xyz_s(xyz.x(), xyz.y(), lam * xyz.z());

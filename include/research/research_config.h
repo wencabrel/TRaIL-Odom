@@ -65,6 +65,21 @@ namespace trail::research {
         // constant, identical for all sequences. Default 1.0 = exact upstream behaviour.
         double RadarElevShrink = 1.0;
 
+        // NEGATIVE RESULT (2026-10-29): screened on BikeTunnel2 rep1 (0.509 m vs 0.523 m without it,
+        // path overshoot unchanged); the apparent scene dependence of lambda in tunnels was
+        // floor-multipath ghosts -- see RadarMinBodyHeight. Kept only as a documented, default-off flag.
+        // 2026-10-29: the true z attenuation is not scene-constant (vs GT: Airfield1 0.490 ...
+        // BikeTunnel2 0.587; fixed 0.5 over-corrects tunnel v_z by 10-17%, which leaks into forward
+        // speed through the ~20 deg radar pitch). It tracks the radar's own elevation geometry:
+        // lambda = AdaptiveElevA - AdaptiveElevB * [M^-1]_zz, M = mean(u u^T) over the window's
+        // targets, [M^-1]_zz smoothed with time constant AdaptiveElevTauS. One global model,
+        // validated leave-one-sequence-out (docs/DECISIONS.md 2026-10-29). When true it replaces
+        // the fixed RadarElevShrink (which stays the fallback for < 3 targets). false = upstream.
+        bool AdaptiveElevShrink = false;
+        double AdaptiveElevA = 0.663;
+        double AdaptiveElevB = 0.0127;
+        double AdaptiveElevTauS = 5.0;
+
         // Found 2026-10-26, BikeTunnel1 investigation: the return leg runs 3-7% faster than
         // an accurate radar (0.98-1.00 x GT) for ~90 s while the outbound leg is fine; the
         // LiDAR is blind along the tunnel axis on both legs. Logging showed ba = bg = 0 in

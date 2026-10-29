@@ -16,6 +16,7 @@
 #define TRAIL_STATE_MANAGER_H
 
 #include <utility>
+#include <deque>
 #include <fstream>
 #include "core/data_manager.h"
 #include "core/estimator.h"
@@ -121,6 +122,10 @@ namespace trail {
         size_t ICP_MAX_ITER = 3;
 
         research::AblationConfig ablationCfg;
+        // research (AblationConfig::AdaptiveElevShrink): running median of [M^-1]_zz over the
+        // recent windows (time, value); < 0 = not yet set.
+        double adaptiveElevMinvZZ = -1.0;
+        std::deque<std::pair<double, double>> adaptiveElevHist;
         research::CalibrationConfig calibCfg;
         research::IcpDegeneracyConfig icpCfg;
         research::NuisanceConfig nuisCfg;
