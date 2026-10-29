@@ -36,7 +36,8 @@ namespace trail {
         return ns_ctraj::TrajectoryEstimator<Configor::Prior::SplineOrder>::DefaultProblemOptions();
     }
 
-    ceres::Solver::Options Estimator::DefaultSolverOptions(int threadNum, bool toStdout, bool useCUDA) {
+    ceres::Solver::Options Estimator::DefaultSolverOptions(int threadNum, bool toStdout, bool useCUDA,
+                                                            double solverTimeCapS) {
         auto defaultSolverOptions = ns_ctraj::TrajectoryEstimator<Configor::Prior::SplineOrder>::DefaultSolverOptions(
                 threadNum, toStdout, useCUDA
         );
@@ -46,10 +47,13 @@ namespace trail {
         defaultSolverOptions.trust_region_strategy_type = ceres::DOGLEG;
         // defaultSolverOptions.max_num_iterations = 8;
         defaultSolverOptions.function_tolerance = 1e-12;
+        // research: AblationConfig::SolverTimeCapS, see its header comment.
+        if (solverTimeCapS > 0.0) { defaultSolverOptions.max_solver_time_in_seconds = solverTimeCapS; }
         return defaultSolverOptions;
     }
 
-    ceres::Solver::Options Estimator::DefaultSolverOptions_ICP(int threadNum, bool toStdout, bool useCUDA) {
+    ceres::Solver::Options Estimator::DefaultSolverOptions_ICP(int threadNum, bool toStdout, bool useCUDA,
+                                                                double solverTimeCapS) {
         auto opt = ns_ctraj::TrajectoryEstimator<Configor::Prior::SplineOrder>
                     ::DefaultSolverOptions(threadNum, toStdout, useCUDA);
 
@@ -60,11 +64,14 @@ namespace trail {
 
         opt.max_num_iterations = 6;
         opt.minimizer_progress_to_stdout = false;
+        // research: AblationConfig::SolverTimeCapS, see its header comment.
+        if (solverTimeCapS > 0.0) { opt.max_solver_time_in_seconds = solverTimeCapS; }
 
         return opt;
     }
 
-    ceres::Solver::Options Estimator::DefaultSolverOptions_init(int threadNum, bool toStdout, bool useCUDA) {
+    ceres::Solver::Options Estimator::DefaultSolverOptions_init(int threadNum, bool toStdout, bool useCUDA,
+                                                                  double solverTimeCapS) {
         auto opt = ns_ctraj::TrajectoryEstimator<Configor::Prior::SplineOrder>
                     ::DefaultSolverOptions(threadNum, toStdout, useCUDA);
 
@@ -75,6 +82,8 @@ namespace trail {
 
         opt.max_num_iterations = 1;
         opt.minimizer_progress_to_stdout = false;
+        // research: AblationConfig::SolverTimeCapS, see its header comment.
+        if (solverTimeCapS > 0.0) { opt.max_solver_time_in_seconds = solverTimeCapS; }
 
         return opt;
     }

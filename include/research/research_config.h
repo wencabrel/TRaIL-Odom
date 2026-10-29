@@ -99,6 +99,19 @@ namespace trail::research {
         // sequence. Departs from the paper's eq. 18. Off by default (exact upstream).
         bool GammaInfoEqualize = false;
 
+        // Found 2026-10-28 while investigating BikeTunnel2's stall (docs/DECISIONS.md): live gdb
+        // backtraces of the hung trail_node showed it inside Estimator::Solve() (dense Schur/Dogleg;
+        // Estimator::DefaultSolverOptions() leaves max_num_iterations and max_solver_time_in_seconds
+        // at Ceres's unbounded defaults) and inside ns_ctraj::MarginalizationInfo::Create. When > 0,
+        // every Estimator::Solve call (PreOptimization, the ICP solves, the others sharing
+        // DefaultSolverOptions/_ICP/_init) gets ceres::Solver::Options::max_solver_time_in_seconds
+        // set to this value. 0.0 = exact upstream.
+        // NEGATIVE RESULT: this did NOT fix the stall (BikeTunnel2 rep1 froze at the same point).
+        // The backtraces only showed where a runaway window happened to be caught; the cause is the
+        // incremental window growing without bound during a radar gap -- see MaxWindowS below.
+        // Kept only as a documented, default-off flag.
+        double SolverTimeCapS = 0.0;
+
 
         // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
         // (0.354m ours vs 0.183m paper, V4/V5 alike): state_manager.cpp's radar inlier

@@ -461,7 +461,7 @@ namespace trail {
                 splines->GetSo3Spline(Configor::Preference::SO3Spline).KnotsFront().data()
         );
 
-        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false));
+        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
         if (Configor::Preference::DEBUG_MODE) {
             spdlog::info("here is the summary of 'InitializeSO3Spline':\n{}\n", sum.BriefReport());
@@ -1148,7 +1148,7 @@ namespace trail {
             estimator->AddStationaryGravity(acceMean);
         }
 
-        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false));
+        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
         if (Configor::Preference::DEBUG_MODE) {
             spdlog::info("here is the summary of 'InitializeGravity':\n{}\n", sum.BriefReport());
@@ -1174,7 +1174,7 @@ namespace trail {
                 splines->GetRdSpline(Configor::Preference::PoseSpline).KnotsFront().data()
         );
 
-        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(4, Configor::Preference::DEBUG_MODE, false));
+        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(4, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
     }
 
@@ -1212,7 +1212,7 @@ namespace trail {
                 splines->GetRdSpline(Configor::Preference::PoseSpline).KnotsFront().data()
         );
 
-        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(4, Configor::Preference::DEBUG_MODE, false));
+        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(4, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
 
         if (Configor::Preference::DEBUG_MODE) {
@@ -1323,7 +1323,7 @@ namespace trail {
         }
 
         // solving
-        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false));
+        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
     }
 
@@ -1466,7 +1466,7 @@ namespace trail {
 
         auto so3TailIdVec = estimator->AddSo3SplineTailConstraint(option, 1000.0);
         auto poseTailIdVec = estimator->AddPoseSplineTailConstraint(option, 1000.0);
-        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false));
+        auto sum = estimator->Solve(Estimator::DefaultSolverOptions(1, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
         // *** radar point cloud filtering using velocity ***
         std::list<RadarTarget::Ptr> inlier_radarData;
@@ -1859,7 +1859,7 @@ namespace trail {
                 }
             }
 
-            auto sum_icp = init_estimator->Solve(Estimator::DefaultSolverOptions_init(1, Configor::Preference::DEBUG_MODE, false));
+            auto sum_icp = init_estimator->Solve(Estimator::DefaultSolverOptions_init(1, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
             spdlog::info("Here is the summary of init estimation:\n{}\n", sum_icp.BriefReport());
 
@@ -1979,7 +1979,7 @@ namespace trail {
             so3TailIdVec = re_estimator->AddSo3SplineTailConstraint(option, 1000.0);
             poseTailIdVec = re_estimator->AddPoseSplineTailConstraint(option, 1000.0);
 
-            auto sum_icp = re_estimator->Solve(Estimator::DefaultSolverOptions_ICP(1, Configor::Preference::DEBUG_MODE, false));
+            auto sum_icp = re_estimator->Solve(Estimator::DefaultSolverOptions_ICP(1, Configor::Preference::DEBUG_MODE, false, ablationCfg.SolverTimeCapS));
 
             spdlog::info("Final here is the summary of estimation:\n{}\n", sum_icp.BriefReport());
             if (sum_icp.termination_type == ceres::CONVERGENCE){

@@ -101,14 +101,20 @@ namespace trail {
 
         static ceres::Problem::Options DefaultProblemOptions();
 
+        // research: solverTimeCapS (AblationConfig::SolverTimeCapS) bounds
+        // max_solver_time_in_seconds when > 0; 0.0 (default) leaves Ceres's own unbounded
+        // default untouched, i.e. exact upstream behaviour.
         static ceres::Solver::Options
-        DefaultSolverOptions(int threadNum = -1, bool toStdout = true, bool useCUDA = false);
+        DefaultSolverOptions(int threadNum = -1, bool toStdout = true, bool useCUDA = false,
+                              double solverTimeCapS = 0.0);
 
         static ceres::Solver::Options
-        DefaultSolverOptions_ICP(int threadNum = -1, bool toStdout = true, bool useCUDA = false);
+        DefaultSolverOptions_ICP(int threadNum = -1, bool toStdout = true, bool useCUDA = false,
+                                  double solverTimeCapS = 0.0);
 
         static ceres::Solver::Options
-        DefaultSolverOptions_init(int threadNum = -1, bool toStdout = true, bool useCUDA = false);
+        DefaultSolverOptions_init(int threadNum = -1, bool toStdout = true, bool useCUDA = false,
+                                   double solverTimeCapS = 0.0);
 
         ceres::Solver::Summary Solve(const ceres::Solver::Options &options = Estimator::DefaultSolverOptions());
 
