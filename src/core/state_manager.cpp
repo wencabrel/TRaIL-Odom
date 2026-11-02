@@ -25,6 +25,7 @@
 #include "research/scan_logger.h"
 #include "research/posterior_tools.h"
 #include <algorithm>
+#include <map>
 
 namespace trail {
 
@@ -1417,11 +1418,74 @@ namespace trail {
                     spdlog::warn("[ADAPT-ELEV] t={:.2f} MinvZZ={:.3f} lambda={:.4f}", eTime, adaptiveElevMinvZZ, lam);
                 }
             }
-            for (auto &tar: radarData) {
-                const Eigen::Vector3d &xyz = tar->GetTargetXYZ();
-                const Eigen::Vector3d xyz_s(xyz.x(), xyz.y(), lam * xyz.z());
-                tar = RadarTarget::Create(tar->GetTimestamp(), xyz_s,
-                                          tar->GetRadialVelocity() * xyz.norm() / xyz_s.norm());
+            if (!ablationCfg.RadarElevDown) {
+                for (auto &tar: radarData) {
+                    const Eigen::Vector3d &xyz = tar->GetTargetXYZ();
+                    const Eigen::Vector3d xyz_s(xyz.x(), xyz.y(), lam * xyz.z());
+                    tar = RadarTarget::Create(tar->GetTimestamp(), xyz_s,
+                                              tar->GetRadialVelocity() * xyz.norm() / xyz_s.norm());
+                }
+            } else {
+                // research: AblationConfig::RadarElevDown -- same lambda^2 cut of v_z information as
+                // the shrink, but anchored at each scan's own radar-only v_z* so the mean is not
+                // rescaled. Residual (|xyz|/|xyz'|)(v_r + u.v_xy + u_z(lam v_z + (1-lam) v_z*)).
+                std::vector<RadarTarget::Ptr *> tars;
+                for (auto &tar: radarData) { tars.push_back(&tar); }
+                std::map<double, std::vector<std::size_t>> scans;
+                for (std::size_t k = 0; k < tars.size(); ++k) {
+                    scans[(*tars[k])->GetTimestamp()].push_back(k);
+                }
+                static long downScans = 0, downAnchored = 0, downTargets = 0, downWindows = 0;
+                downScans += static_cast<long>(scans.size());
+                downTargets += static_cast<long>(radarData.size());
+                for (auto &scan: scans) {
+                    std::vector<std::size_t> idx = scan.second;
+                    double vzStar = 0.0;
+                    bool haveAnchor = false;
+                    for (int pass = 0; pass < 2 && idx.size() >= 3; ++pass) {
+                        Eigen::MatrixXd U(idx.size(), 3);
+                        Eigen::VectorXd b(idx.size());
+                        for (std::size_t r = 0; r < idx.size(); ++r) {
+                            const auto &tar = *tars[idx[r]];
+                            U.row(static_cast<int>(r)) = tar->GetTargetXYZ().normalized().transpose();
+                            b(static_cast<int>(r)) = -tar->GetRadialVelocity();
+                        }
+                        const Eigen::Matrix3d A = U.transpose() * U;
+                        Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(A);
+                        if (es.info() != Eigen::Success || es.eigenvalues()(0) < 1e-6 * es.eigenvalues()(2)) {
+                            haveAnchor = false;
+                            break;
+                        }
+                        const Eigen::Vector3d v = A.ldlt().solve(U.transpose() * b);
+                        vzStar = v.z();
+                        haveAnchor = true;
+                        if (pass == 1) { break; }
+                        // one rejection pass: drop returns beyond 3 robust sigma (floor 0.1 m/s)
+                        const Eigen::VectorXd e = (U * v - b).cwiseAbs();
+                        std::vector<double> ev(e.data(), e.data() + e.size());
+                        std::nth_element(ev.begin(), ev.begin() + ev.size() / 2, ev.end());
+                        const double thr = std::max(3.0 * 1.4826 * ev[ev.size() / 2], 0.1);
+                        std::vector<std::size_t> kept;
+                        for (std::size_t r = 0; r < idx.size(); ++r) {
+                            if (e(static_cast<int>(r)) <= thr) { kept.push_back(idx[r]); }
+                        }
+                        if (kept.size() == idx.size()) { break; }
+                        idx = kept;
+                    }
+                    if (!haveAnchor) { continue; }
+                    ++downAnchored;
+                    for (std::size_t k: scan.second) {
+                        auto &tar = *tars[k];
+                        const Eigen::Vector3d xyz = tar->GetTargetXYZ();
+                        const Eigen::Vector3d xyz_s(xyz.x(), xyz.y(), lam * xyz.z());
+                        const double vr = tar->GetRadialVelocity() * xyz.norm() / xyz_s.norm()
+                                          + (1.0 - lam) * xyz.z() * vzStar / xyz_s.norm();
+                        tar = RadarTarget::Create(tar->GetTimestamp(), xyz_s, vr);
+                    }
+                }
+                if (downWindows++ % 500 == 0) {
+                    spdlog::warn("[ELEV-DOWN] scans={} anchored={} targets={}", downScans, downAnchored, downTargets);
+                }
             }
         }
 

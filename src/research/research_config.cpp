@@ -37,6 +37,7 @@ namespace trail::research {
         cfg.RadarCondMax = EnvDouble("TRAIL_RESEARCH_ABLATION_RADAR_COND_MAX", cfg.RadarCondMax);
         cfg.PaperNormalMatrix = EnvFlag("TRAIL_RESEARCH_ABLATION_PAPER_N", cfg.PaperNormalMatrix);
         cfg.RadarElevShrink = EnvDouble("TRAIL_RESEARCH_ABLATION_RADAR_ELEV_SHRINK", cfg.RadarElevShrink);
+        cfg.RadarElevDown = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_ELEV_DOWN", cfg.RadarElevDown);
         cfg.AdaptiveElevShrink = EnvFlag("TRAIL_RESEARCH_ABLATION_ADAPTIVE_ELEV", cfg.AdaptiveElevShrink);
         cfg.RadarMinBodyHeight = EnvDouble("TRAIL_RESEARCH_ABLATION_RADAR_MIN_BODY_Z", cfg.RadarMinBodyHeight);
         cfg.AdaptiveElevA = EnvDouble("TRAIL_RESEARCH_ABLATION_ADAPTIVE_ELEV_A", cfg.AdaptiveElevA);

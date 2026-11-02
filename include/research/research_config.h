@@ -65,6 +65,16 @@ namespace trail::research {
         // constant, identical for all sequences. Default 1.0 = exact upstream behaviour.
         double RadarElevShrink = 1.0;
 
+        // Mechanism control for RadarElevShrink (paper tab:mech, "DOWN"). Shrinking u_z by lambda
+        // does two things at once: it rescales the radar's vertical mean (debiasing) and cuts the
+        // radar's v_z information by lambda^2 (downweighting). When true (and RadarElevShrink != 1),
+        // each scan's Doppler model becomes v_r = -(u_x v_x + u_y v_y + u_z (lambda v_z +
+        // (1-lambda) v_z*)), v_z* = that scan's own radar-only least-squares v_z under the
+        // unshrunk model: the radar-only solution stays v_z* (no debiasing) while the v_z
+        // information is lambda^2 as with the shrink. Scans with < 3 usable targets keep the
+        // unshrunk model. Default false = RadarElevShrink behaves as before.
+        bool RadarElevDown = false;
+
         // NEGATIVE RESULT (2026-10-29): screened on BikeTunnel2 rep1 (0.509 m vs 0.523 m without it,
         // path overshoot unchanged); the apparent scene dependence of lambda in tunnels was
         // floor-multipath ghosts -- see RadarMinBodyHeight. Kept only as a documented, default-off flag.
