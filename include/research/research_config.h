@@ -376,6 +376,10 @@ namespace trail::research {
         bool EnableScanLog = false;
         std::string ScanLogPath;
 
+        // Per-window wall-clock cost CSV (research::WindowLogger). Off by default.
+        bool EnableWindowLog = false;
+        std::string WindowLogPath;
+
         // Per-window velocity + covariance CSV (Part E.5, Phase 3). Off by default --
         // ceres::Covariance is expensive, never run unless explicitly requested.
         bool EnableCovarianceLog = false;

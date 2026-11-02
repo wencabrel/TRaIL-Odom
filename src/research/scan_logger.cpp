@@ -35,4 +35,25 @@ namespace trail::research {
         file_ << '\n';
     }
 
+    WindowLogger &WindowLogger::Instance() {
+        static WindowLogger instance;
+        return instance;
+    }
+
+    void WindowLogger::Open(const std::string &path) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (path.empty() || file_.is_open()) { return; }
+        file_.open(path, std::ios::out | std::ios::trunc);
+        file_ << "window_start_time,window_end_time,window_s,at_cap,wall_ms\n";
+    }
+
+    void WindowLogger::LogWindow(double windowStartTime, double windowEndTime, bool atCap, double wallMs) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!file_.is_open()) { return; }
+        file_ << std::fixed << std::setprecision(9) << windowStartTime << ',' << windowEndTime << ','
+              << std::setprecision(6) << (windowEndTime - windowStartTime) << ',' << (atCap ? 1 : 0)
+              << ',' << wallMs << '\n';
+        file_.flush();
+    }
+
 }  // namespace trail::research

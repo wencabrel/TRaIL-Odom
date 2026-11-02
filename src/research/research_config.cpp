@@ -105,6 +105,11 @@ namespace trail::research {
             cfg.EnableScanLog = true;
             cfg.ScanLogPath = scanLogPath;
         }
+        const char *windowLogPath = std::getenv("TRAIL_RESEARCH_WINDOW_LOG_PATH");
+        if (windowLogPath != nullptr && windowLogPath[0] != '\0') {
+            cfg.EnableWindowLog = true;
+            cfg.WindowLogPath = windowLogPath;
+        }
         const char *covLogPath = std::getenv("TRAIL_RESEARCH_COVARIANCE_LOG_PATH");
         if (covLogPath != nullptr && covLogPath[0] != '\0') {
             cfg.EnableCovarianceLog = true;

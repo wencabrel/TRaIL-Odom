@@ -33,6 +33,25 @@ namespace trail::research {
         std::mutex mutex_;
     };
 
+    // Per-window wall-clock cost of IncrementalOptimization (the T(w) of the real-time
+    // stability argument), one row per window that runs to completion. Off by default; it
+    // only reads a stopwatch the function already keeps, so it cannot change the estimate.
+    class WindowLogger {
+    public:
+        static WindowLogger &Instance();
+
+        void Open(const std::string &path);
+
+        bool IsEnabled() const { return file_.is_open(); }
+
+        void LogWindow(double windowStartTime, double windowEndTime, bool atCap, double wallMs);
+
+    private:
+        WindowLogger() = default;
+        std::ofstream file_;
+        std::mutex mutex_;
+    };
+
 }  // namespace trail::research
 
 #endif  // TRAIL_SCAN_LOGGER_H

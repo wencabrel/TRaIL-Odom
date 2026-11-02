@@ -46,6 +46,9 @@ namespace trail {
                   if (researchCfg.EnableScanLog) {
                       research::ScanLogger::Instance().Open(researchCfg.ScanLogPath);
                   }
+                  if (researchCfg.EnableWindowLog) {
+                      research::WindowLogger::Instance().Open(researchCfg.WindowLogPath);
+                  }
                   if (researchCfg.EnableCovarianceLog) {
                       research::VelocityCovarianceLogger::Instance().Open(researchCfg.CovarianceLogPath);
                   }
@@ -2281,6 +2284,11 @@ namespace trail {
         TRaILStatus::StateManager::CurStatus |= TRaILStatus::StateManager::Status::NewStateNeedToPublish;
         TRaILStatus::StateManager::ValidStateEndTime = eTime;
         spdlog::info("Incremental Optimization time elapsed: {} (s)", sw);
+        if (research::WindowLogger::Instance().IsEnabled()) {
+            research::WindowLogger::Instance().LogWindow(
+                    sTime, eTime, windowAtCap,
+                    std::chrono::duration<double, std::milli>(sw.elapsed()).count());
+        }
 
         return true;
     }
