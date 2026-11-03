@@ -1379,6 +1379,20 @@ namespace trail {
             }
         }
 
+        // research: P3 injected forward-velocity bias (AblationConfig::RadarFwdBiasEps).
+        // Model v_r = -((1+eps) u_x v_x + u_y v_y + u_z v_z); realised the same way as the
+        // elevation shrink just below (copy each target with x' = (1+eps) x, v_r' = v_r
+        // |xyz| / |xyz'|). Applied before the shrink so the two compose if both are set.
+        if (ablationCfg.RadarFwdBiasEps != 0.0) {
+            const double eps = ablationCfg.RadarFwdBiasEps;
+            for (auto &tar: radarData) {
+                const Eigen::Vector3d &xyz = tar->GetTargetXYZ();
+                const Eigen::Vector3d xyz_b((1.0 + eps) * xyz.x(), xyz.y(), xyz.z());
+                tar = RadarTarget::Create(tar->GetTimestamp(), xyz_b,
+                                          tar->GetRadialVelocity() * xyz.norm() / xyz_b.norm());
+            }
+        }
+
         // research: radar elevation regression calibration (AblationConfig::RadarElevShrink).
         // Model v_r = -(u_x v_x + u_y v_y + lambda u_z v_z); realised by copying each target
         // with z' = lambda z and v_r' = v_r |xyz| / |xyz'| so the factor's -xyz'.v/|xyz'|
@@ -1910,9 +1924,24 @@ namespace trail {
             }
         }
 
+        // research: P2/P3 fixed global kappa (AblationConfig::FixedKappa). Overwrites whatever
+        // the adaptive block above computed, unconditionally (every window, not gated on
+        // degenerate_dim/kappa_thresh) -- a pure fixed-weight baseline at a chosen gain.
+        if (ablationCfg.FixedKappa > 0.0) {
+            const double w = std::sqrt(ablationCfg.FixedKappa);
+            std::fill(radar_weight.begin(), radar_weight.end(), w);
+        }
+
         if (research::ScanLogger::Instance().IsEnabled()) {
+            // research fix (2026-11-03): match poses.txt's time convention (trail.cpp:179,
+            // "+epoch") -- window_end_time was logged in the data manager's own relative
+            // clock, not the absolute one poses.txt and GT use, so any analysis matching
+            // scan_log.csv windows against poses.txt/GT timestamps by value was silently
+            // comparing incompatible clocks. Existing scan_log.csv files predate this fix.
+            const double scanLogEpoch = configor->preference.OutputResultsWithTimeAligned
+                                             ? 0.0 : *dataMagr->GetTRaILTimeEpoch();
             research::ScanLogger::Instance().LogWindow(
-                eTime, static_cast<double>(kappa), degenerate_dim, sphericity,
+                eTime + scanLogEpoch, static_cast<double>(kappa), degenerate_dim, sphericity,
                 static_cast<double>(lambda_min), static_cast<double>(lambda_mid),
                 static_cast<double>(lambda_max), gamma_for_log, inlier_radarData.size(),
                 frame_downsample.size(), sw_reweight.elapsed().count() * 1000.0,
@@ -2349,8 +2378,14 @@ namespace trail {
         TRaILStatus::StateManager::ValidStateEndTime = eTime;
         spdlog::info("Incremental Optimization time elapsed: {} (s)", sw);
         if (research::WindowLogger::Instance().IsEnabled()) {
+            // research fix (2026-11-03): same epoch issue as ScanLogger just above --
+            // window_s (eTime-sTime) and wall_ms are epoch-invariant so tab:rt's existing
+            // numbers are unaffected, but absolute alignment against poses.txt was not
+            // previously possible from this log.
+            const double winLogEpoch = configor->preference.OutputResultsWithTimeAligned
+                                            ? 0.0 : *dataMagr->GetTRaILTimeEpoch();
             research::WindowLogger::Instance().LogWindow(
-                    sTime, eTime, windowAtCap,
+                    sTime + winLogEpoch, eTime + winLogEpoch, windowAtCap,
                     std::chrono::duration<double, std::milli>(sw.elapsed()).count());
         }
 

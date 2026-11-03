@@ -75,6 +75,23 @@ namespace trail::research {
         // unshrunk model. Default false = RadarElevShrink behaves as before.
         bool RadarElevDown = false;
 
+        // P2 (gain crossover) and P3 (injected-bias pass-through): replace the window's entire
+        // adaptive radar gain (alpha-reweight, gamma, zero-vel boost) by a single fixed
+        // information scale kappa, applied to every inlier radar target in every window
+        // (not gated on degenerate_dim or kappa_thresh): radar_weight[i] = sqrt(FixedKappa),
+        // overwriting whatever the adaptive block computed. kappa_i = radar_weight[i]^2, so
+        // FixedKappa=1 reproduces the unweighted (radar_weight==1) baseline exactly. Default
+        // 0.0 = off, adaptive gain as upstream.
+        double FixedKappa = 0.0;
+
+        // P3 (injected-bias pass-through): inject a known scale error on the radar-frame
+        // forward (x) velocity component of every target's Doppler model, v_r = -((1+eps) u_x
+        // v_x + u_y v_y + u_z v_z), realised the same way as RadarElevShrink (copy the target
+        // with x' = (1+eps) x, v_r' = v_r |xyz|/|xyz'|, so the factor's own -xyz'.v/|xyz'|
+        // equals that model exactly; the data manager's own targets are untouched). Default
+        // 0.0 = off, exact upstream Doppler model.
+        double RadarFwdBiasEps = 0.0;
+
         // NEGATIVE RESULT (2026-10-29): screened on BikeTunnel2 rep1 (0.509 m vs 0.523 m without it,
         // path overshoot unchanged); the apparent scene dependence of lambda in tunnels was
         // floor-multipath ghosts -- see RadarMinBodyHeight. Kept only as a documented, default-off flag.
