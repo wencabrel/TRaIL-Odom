@@ -50,6 +50,7 @@ namespace trail::research {
         cfg.GammaInfoEqualize = EnvFlag("TRAIL_RESEARCH_ABLATION_GAMMA_INFO", cfg.GammaInfoEqualize);
         cfg.SolverTimeCapS = EnvDouble("TRAIL_RESEARCH_ABLATION_SOLVER_TIME_CAP_S", cfg.SolverTimeCapS);
         cfg.MaxWindowS = EnvDouble("TRAIL_RESEARCH_ABLATION_MAX_WINDOW_S", cfg.MaxWindowS);
+        cfg.KnotGuardMaxStepM = EnvDouble("TRAIL_RESEARCH_ABLATION_KNOT_GUARD_M", cfg.KnotGuardMaxStepM);
         cfg.FixRadarFilterFallback = EnvFlag("TRAIL_RESEARCH_ABLATION_RADAR_FILTER_FIX", cfg.FixRadarFilterFallback);
         cfg.FixRadarProxObservabilityGate = EnvFlag("TRAIL_RESEARCH_ABLATION_PROX_OBS_GATE", cfg.FixRadarProxObservabilityGate);
         cfg.PlaneResThreshScale = EnvDouble("TRAIL_RESEARCH_ABLATION_PLANE_RES_SCALE", cfg.PlaneResThreshScale);

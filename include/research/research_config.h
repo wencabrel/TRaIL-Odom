@@ -171,6 +171,18 @@ namespace trail::research {
         // proceed with whatever radar exists). 0.0 = exact upstream behaviour.
         double MaxWindowS = 0.0;
 
+        // 2026-12-25 (V4 BikeTunnel1 rep501): upstream keeps whatever a window's solves leave
+        // in the spline knots -- there is no sanity check (state_manager.cpp: on a failed ICP
+        // loop it only increments fail_cnt_). That run's saved splines.json had ONE position
+        // knot at ~155 km (neighbours ~17 m), which poses.txt (sampled from the final spline
+        // at shutdown, trail.cpp Save()) shows as 7 poses up to 122 km away. When > 0: the
+        // window's position and SO3 knots are snapshotted right after the knot extension; after
+        // the window's last solve, if any position knot is non-finite or moved by more than
+        // this many metres from its snapshot, or any SO3 knot is non-finite, ALL knots are
+        // restored to the snapshot (the window's result is discarded) and a [KNOT-GUARD]
+        // warning is logged. 0.0 = off, exact upstream behaviour.
+        double KnotGuardMaxStepM = 0.0;
+
 
         // Found 2026-10-16 investigating Airfield1's ~2x ATE gap vs the paper's Table I/III
         // (0.354m ours vs 0.183m paper, V4/V5 alike): state_manager.cpp's radar inlier

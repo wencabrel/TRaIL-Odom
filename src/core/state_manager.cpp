@@ -1557,6 +1557,16 @@ namespace trail {
         }
         margInfo->ShiftKeepParBlockAddress(updatedLastKeepKnotAdd);
 
+        // research: AblationConfig::KnotGuardMaxStepM -- snapshot every knot before this
+        // window's solves (checked and, if needed, restored after the ICP loop below).
+        // Knots are only ever appended (LinearExtendKnotTo), so indices stay valid.
+        Eigen::aligned_deque<Eigen::Vector3d> knotGuardPos;
+        Eigen::aligned_deque<Sophus::SO3d> knotGuardSo3;
+        if (ablationCfg.KnotGuardMaxStepM > 0.0) {
+            knotGuardPos = posSpline.GetKnots();
+            knotGuardSo3 = so3Spline.GetKnots();
+        }
+
         if (Configor::Preference::DEBUG_MODE) {
             int parShiftCount = 0;
             for (const auto &[oldAdd, newAdd]: updatedLastKeepKnotAdd) { if (oldAdd != newAdd) { ++parShiftCount; }}
@@ -2283,6 +2293,32 @@ namespace trail {
             // remove linear extrapolation factor as they are not come from real-sensor measurements
             for (const auto &id: so3TailIdVec) { re_estimator->RemoveResidualBlock(id); }
             for (const auto &id: poseTailIdVec) { re_estimator->RemoveResidualBlock(id); }
+        }
+
+        // research: AblationConfig::KnotGuardMaxStepM -- discard this window's result if it
+        // left an implausible knot (see the header comment). Values are written in place, so
+        // the parameter-block addresses used by marginalization below stay valid.
+        if (ablationCfg.KnotGuardMaxStepM > 0.0 && knotGuardPos.size() == posSpline.GetKnots().size()
+            && knotGuardSo3.size() == so3Spline.GetKnots().size()) {
+            double maxStep = 0.0;
+            int maxIdx = -1;
+            bool nonFinite = false;
+            for (int i = 0; i < static_cast<int>(knotGuardPos.size()); ++i) {
+                const Eigen::Vector3d &k = posSpline.GetKnot(i);
+                if (!k.allFinite()) { nonFinite = true; maxIdx = i; break; }
+                const double step = (k - knotGuardPos[i]).norm();
+                if (step > maxStep) { maxStep = step; maxIdx = i; }
+            }
+            for (int i = 0; !nonFinite && i < static_cast<int>(knotGuardSo3.size()); ++i) {
+                if (!so3Spline.GetKnot(i).unit_quaternion().coeffs().allFinite()) { nonFinite = true; maxIdx = i; }
+            }
+            if (nonFinite || maxStep > ablationCfg.KnotGuardMaxStepM) {
+                for (int i = 0; i < static_cast<int>(knotGuardPos.size()); ++i) { posSpline.GetKnot(i) = knotGuardPos[i]; }
+                for (int i = 0; i < static_cast<int>(knotGuardSo3.size()); ++i) { so3Spline.GetKnot(i) = knotGuardSo3[i]; }
+                spdlog::warn("[KNOT-GUARD] window [{:.6f}, {:.6f}] restored: knot {} {} (max step {:.3f} m > {:.3f} m)",
+                             sTime, eTime, maxIdx, nonFinite ? "non-finite" : "moved", maxStep,
+                             ablationCfg.KnotGuardMaxStepM);
+            }
         }
 
         spdlog::info("ICP iterations : {}, success count : {}, fail count : {}", icp_iter_cnt_, success_cnt_, fail_cnt_);
